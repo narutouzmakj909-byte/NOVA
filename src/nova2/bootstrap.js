@@ -50,7 +50,7 @@
 #coreStage .avatar3d{position:absolute;inset:0;width:100%;height:100%;z-index:2;pointer-events:none;display:block}
 #coreStage .avatar3d[hidden]{display:none}
 #coreStage.avatar-on #orb,#coreStage.avatar-on .core-center{opacity:0;transition:opacity .45s}
-#nova2Panel{width:min(100%,560px);margin:6px auto 0;font:13px/1.45 Inter,system-ui,sans-serif;color:#cfe9f5;background:#0b1424cc;border:1px solid #6fd3f522;border-radius:14px;backdrop-filter:blur(8px)}
+#nova2Panel{width:min(100%,560px);margin:6px auto 16px;position:relative;z-index:1;font:13px/1.45 Inter,system-ui,sans-serif;color:#cfe9f5;background:#0b1424cc;border:1px solid #6fd3f522;border-radius:14px;backdrop-filter:blur(8px)}
 #nova2Panel>summary{cursor:pointer;list-style:none;padding:9px 14px;display:flex;gap:8px;align-items:center;min-height:40px}
 #nova2Panel>summary::-webkit-details-marker{display:none}
 #nova2Panel .dot{width:8px;height:8px;border-radius:50%;background:#5cf2cf;flex:none}
@@ -64,7 +64,9 @@
 #nova2Panel .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 #nova2Panel button,#nova2Panel select{background:#12233a;color:#dff4ff;border:1px solid #6fd3f533;border-radius:10px;padding:8px 12px;min-height:38px;font:inherit}
 #nova2Panel input[type=range]{flex:1;min-width:120px}
-#nova2Panel .note{color:#8fb3c4;font-size:12px}`;
+#nova2Panel .note{color:#8fb3c4;font-size:12px}
+#coreStage .av-chip{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);z-index:3;max-width:90%;padding:7px 14px;border-radius:999px;font:12px/1.3 Inter,system-ui,sans-serif;color:#dff4ff;background:#0b1424d9;border:1px solid #6fd3f533;text-align:center;pointer-events:none}
+#coreStage .av-chip.err{border-color:#ff698466;color:#ffc2cc}#coreStage .av-chip[hidden]{display:none}`;
     document.head.appendChild(st);
   }
 
@@ -72,6 +74,7 @@
     const stage = $('#coreStage'); if (!stage) return null;
     const canvas = document.createElement('canvas'); canvas.className = 'avatar3d'; canvas.id = 'avatar3d'; canvas.hidden = true;
     canvas.setAttribute('aria-label', 'NOVA 3D avatar'); stage.appendChild(canvas);
+    const chip = document.createElement('div'); chip.className = 'av-chip'; chip.id = 'avChip'; chip.hidden = true; chip.setAttribute('role', 'status'); stage.appendChild(chip);
     const d = document.createElement('details'); d.id = 'nova2Panel';
     d.innerHTML = `<summary><i class="dot" id="n2dot"></i><span class="sum" id="n2sum">NOVA 2.0 · ready</span></summary>
 <div class="body">
@@ -117,6 +120,8 @@
     const setAv = s => {
       $('#n2av').textContent = s.message + (s.model ? ` · ${s.model.name} (${s.model.kind.toUpperCase()}, lip sync: ${s.model.lipSync}${s.model.missing && s.model.missing.length ? '; no ' + s.model.missing.join('/') + ' expression' : ''}${s.model.stats ? '; ' + s.model.stats.triangles.toLocaleString() + ' triangles' : ''})${s.model.warnings && s.model.warnings.length ? ' ⚠ ' + s.model.warnings.join('; ') : ''}` : '');
       $('#n2rm').hidden = !(s.model && s.model.source === 'device');
+      const chip = $('#avChip');
+      if (chip) { const show = s.phase === 'loading' || s.phase === 'no-model' || s.phase === 'fallback'; chip.hidden = !show; chip.classList.toggle('err', s.phase === 'fallback'); chip.textContent = s.phase === 'loading' ? s.message : s.phase === 'no-model' ? 'No 3D model installed yet — showing the orb' : s.message; }
       NOVA2.avatarLine = s.phase === 'ready' ? 'NOVA 2.0 · 3D avatar' : 'NOVA 2.0 · orb mode';
       render();
     };
