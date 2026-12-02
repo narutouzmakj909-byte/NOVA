@@ -23,11 +23,11 @@ test('all six providers and their default models are still configured', () => {
   for (const m of ['openrouter/free', 'gpt-4o-mini', 'claude-3-5-haiku-latest', 'gemini-2.0-flash', 'deepseek-chat', 'openai/gpt-oss-120b']) assert.ok(p.includes(m), m);
 });
 
-test('no function from the original index.html was removed', { skip: !(() => { try { execSync('git rev-parse pre-2.0-checkpoint', { stdio: 'pipe' }); return true; } catch { return false; } })() }, () => {
-  const before = fnNames(execSync('git show pre-2.0-checkpoint:index.html', { maxBuffer: 1 << 26 }).toString());
+test('no function from the original NOVA 1.x index.html was removed (fixture snapshot, works without git)', () => {
+  const before = JSON.parse(fs.readFileSync(new URL('./fixtures/original-functions.json', import.meta.url), 'utf8')).functions;
+  assert.ok(before.length >= 40, 'fixture present');
   const now = fnNames(html);
-  const lost = [...before].filter(n => !now.has(n));
-  assert.deepEqual(lost, []);
+  assert.deepEqual(before.filter(n => !now.has(n)), []);
 });
 
 test('legacy fallbacks remain: orb canvas, legacy speak path, legacy local() flow', () => {

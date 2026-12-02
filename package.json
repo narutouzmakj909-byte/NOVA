@@ -11,7 +11,8 @@
     "check": "node scripts/check-syntax.js",
     "vendor": "node scripts/vendor-libs.js",
     "build:www": "node scripts/build-www.js",
-    "check:lock": "node scripts/check-lock.js"
+    "check:lock": "node scripts/check-lock.js",
+    "lock:refresh": "npm install --package-lock-only && node scripts/check-lock.js"
   },
   "keywords": [],
   "type": "commonjs",

@@ -23,3 +23,10 @@ test('capacitor webDir matches the build script output', () => {
   assert.equal(JSON.parse(fs.readFileSync(new URL('../capacitor.config.json', import.meta.url), 'utf8')).webDir, 'www');
   assert.match(fs.readFileSync(new URL('../scripts/build-www.js', import.meta.url), 'utf8'), /"www"/);
 });
+
+test('refresh-lock workflow: regenerates, checks, npm ci, tests, build, then commits (one click lock fix)', () => {
+  const w = fs.readFileSync(new URL('../.github/workflows/refresh-lock.yml', import.meta.url), 'utf8');
+  for (const needle of ['workflow_dispatch', 'contents: write', 'npm install --package-lock-only', 'npm run check:lock', 'npm ci', 'npm test', 'npm run build:www', 'git push']) assert.ok(w.includes(needle), needle);
+  assert.ok(w.indexOf('npm ci') < w.indexOf('git push'), 'commit only after a clean npm ci succeeded');
+  assert.ok(pkg.scripts['lock:refresh'] && pkg.scripts['check:lock']);
+});
