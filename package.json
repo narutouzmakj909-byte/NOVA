@@ -10,7 +10,8 @@
     "android:build": "cap sync android && cd android && ./gradlew assembleDebug",
     "check": "node scripts/check-syntax.js",
     "vendor": "node scripts/vendor-libs.js",
-    "build:www": "node scripts/build-www.js"
+    "build:www": "node scripts/build-www.js",
+    "check:lock": "node scripts/check-lock.js"
   },
   "keywords": [],
   "type": "commonjs",
@@ -21,7 +22,9 @@
     "@capacitor/core": "^7.0.0",
     "@capacitor/android": "^7.0.0",
     "three": "0.172.0",
-    "@pixiv/three-vrm": "^3.3.3"
+    "@pixiv/three-vrm": "^3.3.3",
+    "@capacitor/local-notifications": "^7.0.0",
+    "@capacitor-community/speech-recognition": "^7.0.0"
   },
   "devDependencies": {
     "@capacitor/cli": "^7.0.0"

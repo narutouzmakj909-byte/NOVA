@@ -5,6 +5,7 @@ import { AvatarRenderer, defaultQuality, QUALITY, detectWebGL } from './AvatarRe
 import { ExpressionController } from './ExpressionController.js';
 import { AnimationController } from './AnimationController.js';
 import { LipSyncController } from './LipSyncController.js';
+import { computeModelStats, assessModel } from './ModelStats.js';
 import { discoverModel, loadAvatar, saveUserModel, clearUserModel } from './AvatarLoader.js';
 
 const KEY = 'nova.avatar';
@@ -73,7 +74,9 @@ export class AvatarController {
     this._status('loading', `Loading ${found.name}…`);
     // A canvas whose GL context was released cannot be reused: always render into a fresh one.
     const fresh = this.canvas.cloneNode(false); this.canvas.replaceWith(fresh); this.canvas = fresh; fresh.hidden = true;
-    this.renderer = new AvatarRenderer({ canvas: this.canvas, container: this.stage, quality: this.settings.quality, onContextLost: () => this._fail(new Error('GPU context lost')) });
+    this.renderer = new AvatarRenderer({ canvas: this.canvas, container: this.stage, quality: this.settings.quality, onContextLost: () => this._fail(new Error('GPU context lost')),
+      onFatal: e => this._fail(e),
+      onAutoQuality: (q, why) => { this.settings.quality = q; save(this.settings); this._status(this.status.phase, `Quality lowered to ${q} (${why}).`); } });
     const THREE = await this.renderer.init();
     const asset = await loadAvatar({ THREE, url: found.url, onProgress: e => { if (e.total) this._status('loading', `Loading ${found.name} ${Math.round(e.loaded / e.total * 100)}%`); } });
     this.found = found; this.asset = asset;
@@ -86,11 +89,12 @@ export class AvatarController {
       if (asset.vrm) asset.vrm.update(dt);       // spring bones, lookAt, expression apply
     });
     this._applyState(this.sm.state);
+    const stats = computeModelStats(asset.scene), warnings = assessModel(stats, this.settings.quality);
     const caps = this.expr.capabilities();
     const missing = ['happy', 'surprised', 'blink', 'aa'].filter(n => !caps[n]);
     this._status('ready', `${asset.kind.toUpperCase()} avatar ready`, {
       model: { name: (asset.meta && asset.meta.name) || found.name, kind: asset.kind, source: found.source, license: asset.meta && asset.meta.license, expressions: caps, missing,
-               lipSync: this.lip.mode }
+               lipSync: this.lip.mode, stats, warnings }
     });
     this.sm.react('HAPPY', 1800);
   }

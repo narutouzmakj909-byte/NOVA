@@ -1,5 +1,7 @@
 // Three.js renderer. Three is imported lazily (never at page load). Pauses when hidden, caps FPS by quality,
 // handles WebGL context loss, and disposes all GPU resources.
+import { PerformanceMonitor } from './PerformanceMonitor.js';
+
 export const QUALITY = {
   LOW:    { pixelRatio: 1,   antialias: false, fps: 30, shadows: false },
   MEDIUM: { pixelRatio: 1.5, antialias: true,  fps: 45, shadows: false },
@@ -21,9 +23,11 @@ export function defaultQuality() {
 }
 
 export class AvatarRenderer {
-  constructor({ canvas, container, quality = defaultQuality(), onContextLost = () => {} }) {
+  constructor({ canvas, container, quality = defaultQuality(), onContextLost = () => {}, onFatal = () => {}, onAutoQuality = () => {} }) {
     this.canvas = canvas; this.container = container; this.qualityName = QUALITY[quality] ? quality : 'MEDIUM';
-    this.onContextLost = onContextLost;
+    this.onContextLost = onContextLost; this.onFatal = onFatal; this.errors = 0;
+    this.perf = new PerformanceMonitor({ targetFps: QUALITY[this.qualityName].fps, quality: this.qualityName,
+      onDowngrade: (q, why) => { this.setQuality(q); onAutoQuality(q, why); } });
     this.updaters = new Set();
     this.visible = true; this.running = false; this.lastDraw = 0; this.lastTick = 0; this.disposed = false;
   }
@@ -53,7 +57,7 @@ export class AvatarRenderer {
   }
   setQuality(name) {
     if (!QUALITY[name]) return;
-    this.qualityName = name; this.resize();
+    this.qualityName = name; this.perf.setQuality(name, QUALITY[name].fps); this.resize();
   }
   resize() {
     if (!this.renderer) return;
@@ -89,9 +93,16 @@ export class AvatarRenderer {
     const minDt = 1000 / QUALITY[this.qualityName].fps;
     if (now - this.lastDraw < minDt - 2) return;      // FPS cap keeps mid-range phones cool
     this.lastDraw = now;
-    const dt = Math.min(this.clock.getDelta(), 0.05);
-    for (const fn of this.updaters) { try { fn(dt); } catch (e) { console.warn('[avatar] updater error', e); } }
-    this.renderer.render(this.scene, this.camera);
+    const raw = this.clock.getDelta(); this.perf.sample(raw);
+    const dt = Math.min(raw, 0.05);
+    try {
+      for (const fn of this.updaters) fn(dt);
+      this.renderer.render(this.scene, this.camera);
+      this.errors = 0;
+    } catch (e) {                                   // a broken model/shader must never take the chat down
+      console.warn('[avatar] frame error', e);
+      if (++this.errors >= 5) { this.stop(); this.onFatal(e); }
+    }
   };
   setModel(object) { this.model = object; this.scene.add(object); this.frame(object); this._sync(); }
   removeModel() {

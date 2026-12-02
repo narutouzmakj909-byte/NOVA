@@ -23,6 +23,19 @@
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const NOVA2 = window.NOVA2 = { version: '2.0.0-dev', ready: false };
 
+  // Runtime error capture (NOVA 2.0 files only) + one-tap diagnostics. Nothing here can throw into the app.
+  NOVA2.errors = [];
+  const record = (kind, msg, src) => { NOVA2.errors.push({ t: new Date().toISOString(), kind, msg: String(msg).slice(0, 300), src }); if (NOVA2.errors.length > 50) NOVA2.errors.shift(); };
+  const ours = x => /\/(src|vendor)\//.test(String(x || ''));
+  window.addEventListener('error', e => { if (ours(e.filename)) record('error', e.message, e.filename); });
+  window.addEventListener('unhandledrejection', e => { const r = e.reason; if (ours(r && r.stack)) record('rejection', (r && r.message) || r); });
+  NOVA2.diagnostics = () => {
+    const a = NOVA2.avatarCtl && NOVA2.avatarCtl.status;
+    return { version: NOVA2.version, ua: navigator.userAgent, importMap: NOVA2.importMapReady || null, speechEngine: NOVA2.speech ? NOVA2.speech.engine : null,
+      voice: NOVA2.voice ? NOVA2.voice.status : null, avatar: a ? { phase: a.phase, message: a.message, model: a.model } : null,
+      quality: NOVA2.avatarCtl ? NOVA2.avatarCtl.settings.quality : null, errors: NOVA2.errors };
+  };
+
   async function ensureImportMap() {
     if (NOVA2.importMapReady) return;
     let map = CDN, where = 'cdn';
@@ -64,7 +77,7 @@
 <div class="body">
  <div><h4>Agent activity</h4><div class="kv" id="n2act"></div><ul id="n2steps"></ul></div>
  <div><h4>Avatar</h4><div class="note" id="n2av">Starting…</div>
-  <div class="row" style="margin-top:6px"><button id="n2load">Load model (.vrm / .glb)</button><button id="n2rm" hidden>Remove</button>
+  <div class="row" style="margin-top:6px"><button id="n2load">Load model (.vrm / .glb)</button><button id="n2rm" hidden>Remove</button><button id="n2diag">Copy diagnostics</button>
   <label>Quality <select id="n2q"><option>LOW</option><option>MEDIUM</option><option>HIGH</option></select></label></div>
   <input type="file" id="n2file" accept=".vrm,.glb" hidden></div>
  <div><h4>Voice</h4>
@@ -102,7 +115,7 @@
     // avatar controls
     const av = NOVA2.avatarCtl;
     const setAv = s => {
-      $('#n2av').textContent = s.message + (s.model ? ` · ${s.model.name} (${s.model.kind.toUpperCase()}, lip sync: ${s.model.lipSync}${s.model.missing && s.model.missing.length ? '; no ' + s.model.missing.join('/') + ' expression' : ''})` : '');
+      $('#n2av').textContent = s.message + (s.model ? ` · ${s.model.name} (${s.model.kind.toUpperCase()}, lip sync: ${s.model.lipSync}${s.model.missing && s.model.missing.length ? '; no ' + s.model.missing.join('/') + ' expression' : ''}${s.model.stats ? '; ' + s.model.stats.triangles.toLocaleString() + ' triangles' : ''})${s.model.warnings && s.model.warnings.length ? ' ⚠ ' + s.model.warnings.join('; ') : ''}` : '');
       $('#n2rm').hidden = !(s.model && s.model.source === 'device');
       NOVA2.avatarLine = s.phase === 'ready' ? 'NOVA 2.0 · 3D avatar' : 'NOVA 2.0 · orb mode';
       render();
@@ -113,6 +126,7 @@
     $('#n2load').onclick = () => $('#n2file').click();
     $('#n2file').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { await av.loadFile(f); } catch (err) { window.NOVA_BRIDGE.toast(err.message); } };
     $('#n2rm').onclick = () => av.removeUserModel();
+    $('#n2diag').onclick = () => navigator.clipboard.writeText(JSON.stringify(NOVA2.diagnostics(), null, 2)).then(() => window.NOVA_BRIDGE.toast('Diagnostics copied'), () => window.NOVA_BRIDGE.toast('Could not copy'));
 
     // voice controls
     const vs = NOVA2.voiceSettings, ve = NOVA2.voice;
@@ -138,12 +152,13 @@
     if (!window.NOVA_BRIDGE) return console.warn('[NOVA2] bridge missing; staying in 1.x mode');
     const bridge = window.NOVA_BRIDGE;
     try {
-      const [{ AgentCore }, { AudioManager }, { VoiceSettings }, { VoiceEngine }] = await Promise.all([
-        import('/src/agent/AgentCore.js'), import('/src/voice/AudioManager.js'), import('/src/voice/VoiceSettings.js'), import('/src/voice/VoiceEngine.js')]);
+      const [{ AgentCore }, { AudioManager }, { VoiceSettings }, { VoiceEngine }, { NovaSpeechRecognition }] = await Promise.all([
+        import('/src/agent/AgentCore.js'), import('/src/voice/AudioManager.js'), import('/src/voice/VoiceSettings.js'), import('/src/voice/VoiceEngine.js'), import('/src/voice/SpeechRecognition.js')]);
       const audio = new AudioManager(); audio.installUnlock();
       const voiceSettings = new VoiceSettings({ bridge });
       NOVA2.voiceSettings = voiceSettings; NOVA2.audio = audio;
       NOVA2.voice = new VoiceEngine({ bridge, settings: voiceSettings, audio });
+      NOVA2.speech = new NovaSpeechRecognition({ lang: bridge.lang() });
       NOVA2.agent = new AgentCore({ bridge });
     } catch (e) { console.warn('[NOVA2] core modules failed, staying in 1.x mode', e); return; }
 

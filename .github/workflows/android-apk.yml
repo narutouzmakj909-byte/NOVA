@@ -25,15 +25,27 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      # npm install (not ci): package-lock.json must be refreshed locally after the 2.0 dependency additions.
+      # npm ci only when the lockfile really matches package.json; otherwise npm install and publish a refreshed lock.
       - name: Install dependencies
-        run: npm install
+        run: |
+          if node scripts/check-lock.js; then
+            npm ci
+          else
+            echo "::warning::package-lock.json is out of date, using npm install. Download the 'package-lock-refreshed' artifact and commit it."
+            npm install
+          fi
 
-      - name: Install Local Notifications
-        run: npm install @capacitor/local-notifications@^7.0.0
+      - name: Upload refreshed package-lock.json
+        uses: actions/upload-artifact@v4
+        with:
+          name: package-lock-refreshed
+          path: package-lock.json
 
-      - name: Vendor Three.js and three-vrm for offline use
-        run: npm run vendor
+      - name: Vendor Three.js and three-vrm (must ship inside the APK)
+        run: npm run vendor -- --strict
+
+      - name: Syntax checks
+        run: npm run check
 
       - name: Run tests
         run: npm test
@@ -44,6 +56,12 @@ jobs:
       - name: Add Android
         run: npx cap add android
 
+      - name: Allow microphone (native speech recognition)
+        run: |
+          MANIFEST=android/app/src/main/AndroidManifest.xml
+          grep -q "android.permission.RECORD_AUDIO" "$MANIFEST" || sed -i 's#</manifest>#    <uses-permission android:name="android.permission.RECORD_AUDIO" />\n</manifest>#' "$MANIFEST"
+          grep -q "android.permission.RECORD_AUDIO" "$MANIFEST"
+
       - name: Sync Android
         run: npx cap sync android
 
@@ -51,8 +69,33 @@ jobs:
         working-directory: android
         run: ./gradlew assembleDebug
 
+      - name: Verify APK contains the NOVA 2.0 web assets
+        run: |
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          test -s "$APK"
+          unzip -l "$APK" > apk-contents.txt
+          for f in assets/public/index.html assets/public/src/nova2/bootstrap.js assets/public/src/avatar/AvatarController.js assets/public/src/voice/SpeechRecognition.js assets/public/vendor/three/build/three.module.min.js assets/public/vendor/three-vrm/lib/three-vrm.module.min.js; do
+            grep -q "$f" apk-contents.txt || { echo "MISSING in APK: $f"; exit 1; }
+          done
+          if grep -qE "assets/public/(server\.js|\.env)" apk-contents.txt; then echo "backend files leaked into APK"; exit 1; fi
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: NOVA-AI-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
+
+  # Real-browser smoke test (Chromium via Playwright). Non-blocking until it has been proven green once on this repo.
+  e2e-smoke:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install
+      - run: npm run vendor -- --strict
+      - run: npm install --no-save playwright@1.49.1
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/e2e/smoke.mjs

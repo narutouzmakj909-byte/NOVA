@@ -23,4 +23,5 @@ for (const [from, to] of files) {
   fs.copyFileSync(nm(from), out(to));
 }
 console.log(`vendor: copied ${files.length - missing}/${files.length} files`);
+if (missing && process.argv.includes("--strict")) { console.error("vendor: required files missing (CI builds must ship Three.js locally)"); process.exit(1); }
 // The app falls back to a pinned CDN copy when vendor/ is absent, so a missing file is a warning, not a build failure.
