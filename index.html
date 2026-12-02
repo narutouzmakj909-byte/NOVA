@@ -653,7 +653,8 @@ function draw(){
 addEventListener('resize',()=>{W=0});
 const status=document.getElementById('status');
 function setState(s){state=S[s]?s:'idle';const label=S[state].l;status.textContent=label;status.classList.toggle('err',state==='error');
- document.getElementById('coreStage').dataset.state=state;document.getElementById('coreStatus').textContent=label.toUpperCase();}
+ document.getElementById('coreStage').dataset.state=state;document.getElementById('coreStatus').textContent=label.toUpperCase();
+ window.dispatchEvent(new CustomEvent('nova:state',{detail:{state}}));}
 seed();setState('idle');requestAnimationFrame(frame);
 
 // ---------- Navigation (right-side drawer) ----------
@@ -868,10 +869,11 @@ function startVoice(){A.voice=true;A.retry=0;micUI();listen()}
 function stopVoice(){A.voice=false;A.gen++;A.busy=false;if(A.rec){try{A.rec.abort()}catch{}}stopSpeech();setState('idle');micUI()}
 function interrupt(){A.gen++;stopSpeech();A.busy=false;if(state==='speaking')setState(A.voice?'listening':'idle');micUI()}
 // --- speaking (ElevenLabs / Somali TextReadTTS via backend only) ---
-function stopSpeech(){if(A.abort)A.abort.abort();if(A.audio){A.audio.pause();A.audio=null}}
+function stopSpeech(){if(window.NOVA2&&NOVA2.voice)NOVA2.voice.stop();if(A.abort)A.abort.abort();if(A.audio){A.audio.pause();A.audio=null}}
 async function speakAll(text,g){if(!cfg.vol)return;const parts=text.match(/[^.!?\n]+[.!?]*\s*/g)||[text],ch=[];let c='';
  for(const p of parts){if((c+p).length>600&&c){ch.push(c);c=''}c+=p}if(c.trim())ch.push(c);
  A.busy=false;setState('speaking');if(A.voice)listen();micUI();
+ if(window.NOVA2&&NOVA2.voice){await NOVA2.voice.speak(text,{isCurrent:()=>g===A.gen});return}
  const somali=cfg.ttsProvider==='somali';
  for(const part of ch){if(g!==A.gen||!cfg.vol)return;A.abort=new AbortController();
   const endpoint=somali?'/api/tts/somali':'/api/tts';
@@ -890,9 +892,10 @@ function local(x){let m;
 async function llm(history,extra={}){const r=await api('/api/chat',Object.assign({messages:history.map(({role,content})=>({role,content})),provider:cfg.provider,model:cfg.model||undefined,lang:cfg.lang,memory:cfg.mem?mem.map(m=>m.t):[]},extra));return r.json()}
 async function webSearch(q){setState('searching');try{return await(await api('/api/search',{q})).json()}catch(e){toast('Search failed: '+e.message);return{error:e.message}}}
 async function turn(text){const g=++A.gen;stopSpeech();A.busy=true;if(A.rec){try{A.rec.abort()}catch{}}add('user',text);
- try{const l=local(text);let out,src=null,prov;
-  if(l)out=l;else{const s=needsSearch(text)?await webSearch(text):null;if(g!==A.gen)return;setState('thinking');
-   const d=await llm(msgs.slice(-20),{search:s});if(g!==A.gen)return;out=d.text;prov=d.provider;src=s&&s.results}
+ try{let out,src=null,prov;
+  if(window.NOVA2&&NOVA2.agent){const r=await NOVA2.agent.handle(text,{isCurrent:()=>g===A.gen});if(g!==A.gen)return;out=r.text;prov=r.provider;src=r.sources}
+  else{const l=local(text);if(l)out=l;else{const s=needsSearch(text)?await webSearch(text):null;if(g!==A.gen)return;setState('thinking');
+   const d=await llm(msgs.slice(-20),{search:s});if(g!==A.gen)return;out=d.text;prov=d.provider;src=s&&s.results}}
   add('assistant',out,{sources:src,provider:prov});
   if(A.voice||cfg.speakChat)await speakAll(out,g);
   if(g===A.gen)settle()}catch(e){if(g===A.gen){A.busy=false;fail(e)}}}
@@ -1135,6 +1138,19 @@ draw=function(){
 };
 })();
 </script>
+<script>
+// NOVA 2.0 bridge: the only surface the new modules use to reach the existing app (state, stores, backend calls).
+window.NOVA_BRIDGE={
+ apiBase:()=>API_BASE,getCfg:()=>cfg,saveCfg:()=>sv('cfg',cfg),lang:()=>cfg.lang,t:k=>t(k),
+ setState:s=>setState(s),messages:n=>msgs.slice(-n).map(({role,content})=>({role,content})),
+ llm:(h,x)=>llm(h,x),search:q=>webSearch(q),needsSearch:x=>needsSearch(x),toast:m=>toast(m),stopSpeech:()=>interrupt(),
+ refresh:()=>{if(window.PG&&R[window.PG])render(window.PG)},
+ mem:{list:()=>mem,add:t=>{mem.push({id:Date.now(),t});sv('mem',mem)},remove:id=>{mem=mem.filter(m=>m.id!==id);sv('mem',mem)}},
+ tasks:{list:()=>tasks,add:t=>{tasks.push({id:Date.now(),t,done:false});sv('tasks',tasks)}},
+ reminders:{add:(t,at)=>{rem.push({id:Date.now(),t,at,fired:false});sv('rem',rem)}}
+};
+</script>
+<script src="/src/nova2/bootstrap.js" defer></script>
 <script>
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {

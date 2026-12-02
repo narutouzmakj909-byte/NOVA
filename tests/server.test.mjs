@@ -1,0 +1,103 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+const require = createRequire(import.meta.url);
+const here = path.dirname(fileURLToPath(import.meta.url));
+
+// route real server.js against the Express stand-in
+const Module = require('module'); const orig = Module._resolveFilename;
+const stubs = { express: 'express-stub.cjs', cors: 'cors-stub.cjs', dotenv: 'dotenv-stub.cjs' };
+Module._resolveFilename = function (req, ...a) { return stubs[req] ? path.join(here, 'helpers', stubs[req]) : orig.call(this, req, ...a); };
+Object.assign(process.env, { OPENROUTER_API_KEY: 'SECRET-or', GROQ_API_KEY: 'SECRET-groq', ELEVENLABS_API_KEY: 'SECRET-el', ELEVENLABS_VOICE_ID: 'defaultVoice1234', ELEVENLABS_VOICES: 'otherVoice56789:Soft', TAVILY_API_KEY: 'SECRET-tv' });
+const { app } = require('../server.js');
+Module._resolveFilename = orig;
+
+const call = (method, p, body, headers) => app.handle({ method, path: p, body, headers });
+const realFetch = globalThis.fetch;
+const mockFetch = fn => { globalThis.fetch = async (u, i) => fn(String(u), i); };
+test.afterEach(() => { globalThis.fetch = realFetch; });
+const jsonRes = (b, status = 200) => ({ ok: status < 400, status, headers: new Headers(), json: async () => b, arrayBuffer: async () => new TextEncoder().encode('AUDIO').buffer });
+const chatBody = { messages: [{ role: 'user', content: 'hi' }], provider: 'openrouter' };
+
+test('GET /api/status: original fields kept, booleans only, no secret values anywhere', async () => {
+  const r = await call('GET', '/api/status');
+  assert.equal(r.code, 200); const b = r.body;
+  assert.deepEqual(Object.keys(b.providers), ['openrouter', 'openai', 'claude', 'gemini', 'deepseek', 'groq']);
+  assert.equal(b.providers.openrouter, true); assert.equal(b.providers.claude, false);
+  assert.equal(b.tts, true); assert.equal(b.somaliTts, true); assert.equal(b.search, true); assert.equal(b.fallback, true); assert.ok(b.defaultModels.groq);
+  assert.ok(!JSON.stringify(b).includes('SECRET'));
+});
+
+test('POST /api/chat: validation, success shape, fallback to next provider with a key', async () => {
+  assert.equal((await call('POST', '/api/chat', undefined)).code, 400, 'missing body does not crash');
+  assert.equal((await call('POST', '/api/chat', { ...chatBody, provider: 'nope' })).code, 400);
+  let urls = [];
+  mockFetch(url => { urls.push(url); return url.includes('openrouter') ? jsonRes({ error: {} }, 401) : jsonRes({ choices: [{ message: { content: 'hello from groq' } }] }); });
+  const r = await call('POST', '/api/chat', chatBody);
+  assert.equal(r.code, 200); assert.deepEqual(Object.keys(r.body).sort(), ['fallback', 'model', 'provider', 'requestedProvider', 'text']);
+  assert.equal(r.body.provider, 'groq'); assert.equal(r.body.fallback, true); assert.equal(r.body.text, 'hello from groq');
+  assert.ok(!urls.some(u => u.includes('openai.com')), 'providers without keys are never called');
+});
+
+test('POST /api/chat: all providers failing -> 503 with safe details only', async () => {
+  mockFetch(() => jsonRes({ error: { message: 'SECRET-upstream' } }, 500));
+  const r = await call('POST', '/api/chat', chatBody);
+  assert.equal(r.code, 503); assert.ok(r.body.error); assert.ok(!JSON.stringify(r.body).includes('SECRET'));
+});
+
+test('POST /api/test performs a real request: 502 on upstream failure, success only when the call works', async () => {
+  assert.equal((await call('POST', '/api/test', { provider: 'claude' })).code, 400);
+  let n = 0; mockFetch(() => { n++; return jsonRes({}, 401); });
+  const bad = await call('POST', '/api/test', { provider: 'groq' }); assert.equal(bad.code, 502); assert.equal(n, 1);
+  mockFetch(() => jsonRes({ choices: [{ message: { content: 'ok' } }] }));
+  const good = await call('POST', '/api/test', { provider: 'groq' }); assert.equal(good.body.success, true); assert.equal(good.body.provider, 'groq');
+});
+
+test('POST /api/tts: validation, voice allowlist, clamped settings, safe errors', async () => {
+  assert.equal((await call('POST', '/api/tts', { text: '' })).code, 400);
+  let sent;
+  mockFetch((u, i) => { sent = { u, body: JSON.parse(i.body), key: i.headers['xi-api-key'] }; return jsonRes({}); });
+  const r = await call('POST', '/api/tts', { text: 'hello', speed: 9, voice_id: 'evilVoice123456', stability: 5, style: 0.4 });
+  assert.equal(r.code, 200); assert.equal(r.headers['Content-Type'], 'audio/mpeg');
+  assert.ok(sent.u.endsWith('/defaultVoice1234'), 'unknown voice ids are ignored'); assert.equal(sent.body.voice_settings.speed, 1.2); assert.equal(sent.body.voice_settings.stability, 1); assert.equal(sent.body.voice_settings.style, 0.4);
+  await call('POST', '/api/tts', { text: 'hello', voice_id: 'otherVoice56789' }); assert.ok(sent.u.endsWith('/otherVoice56789'));
+  const legacy = await call('POST', '/api/tts', { text: 'hello' }); assert.equal(sent.body.voice_settings.stability, 0.5); assert.ok(!('style' in sent.body.voice_settings));
+  mockFetch(() => ({ ok: false, status: 401, text: async () => 'SECRET-body', json: async () => ({}) }));
+  const e = await call('POST', '/api/tts', { text: 'hello' }); assert.equal(e.code, 502); assert.ok(!JSON.stringify(e.body).includes('SECRET'));
+  const v = await call('GET', '/api/voices'); assert.deepEqual(v.body.voices.map(x => x.label), ['Default', 'Soft']);
+});
+
+test('POST /api/tts/somali: validation, host allowlist (SSRF guard), success', async () => {
+  assert.equal((await call('POST', '/api/tts/somali', { text: 'x'.repeat(1001) })).code, 400);
+  mockFetch(() => jsonRes({ code: 0, audio: 'https://evil.example.com/a.mp3' }));
+  assert.equal((await call('POST', '/api/tts/somali', { text: 'salaan' })).code, 500);
+  mockFetch(u => (u.includes('/tts/convert') ? jsonRes({ code: 0, audio: 'https://cdn.textreadtts.com/a.mp3' }) : { ...jsonRes({}), url: u }));
+  const ok = await call('POST', '/api/tts/somali', { text: 'salaan' }); assert.equal(ok.code, 200); assert.equal(ok.headers['Content-Type'], 'audio/mpeg');
+});
+
+test('POST /api/search: validated, mapped, key never forwarded to client', async () => {
+  assert.equal((await call('POST', '/api/search', { q: '' })).code, 400);
+  mockFetch(() => jsonRes({ results: [{ title: 'T', url: 'https://u', content: 'C', score: 1, raw: 'x' }] }));
+  const r = await call('POST', '/api/search', { q: 'news' });
+  assert.deepEqual(r.body, { results: [{ title: 'T', url: 'https://u', content: 'C' }] });
+});
+
+test('server source files and secrets are not reachable; only the allowlist is served', async () => {
+  for (const p of ['/server.js', '/.env', '/package.json', '/lib/providers.js', '/.git/config']) { const r = await call('GET', p); assert.equal(r.code, 404, p); assert.ok(!r.file, p); }
+  for (const p of ['/', '/index.html', '/manifest.json', '/sw.js', '/nova-icon.svg']) assert.ok((await call('GET', p)).file, p);
+  assert.equal((await call('GET', '/api/unknown')).code, 404);
+});
+
+test('CORS allowlist: Capacitor and localhost allowed, arbitrary sites not', async () => {
+  const ok = await call('GET', '/api/status', undefined, { origin: 'https://localhost' }); assert.equal(ok.headers['Access-Control-Allow-Origin'], 'https://localhost');
+  const evil = await call('GET', '/api/status', undefined, { origin: 'https://evil.example' }); assert.ok(!evil.headers['Access-Control-Allow-Origin']);
+});
+
+test('security headers present and rate limit enforced on /api/test', async () => {
+  const s = await call('GET', '/api/status'); assert.equal(s.headers['X-Content-Type-Options'], 'nosniff');
+  mockFetch(() => jsonRes({ choices: [{ message: { content: 'ok' } }] }));
+  let last; for (let i = 0; i < 10; i++) last = await app.handle({ method: 'POST', path: '/api/test', body: { provider: 'groq' }, ip: '5.5.5.5' });
+  assert.equal(last.code, 429); assert.ok(last.headers['Retry-After']);
+});

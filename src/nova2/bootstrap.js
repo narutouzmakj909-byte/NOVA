@@ -1,0 +1,164 @@
+// NOVA 2.0 bootstrap (classic script, loaded after the existing app). Everything here is additive:
+// if any part fails, NOVA keeps working exactly like 1.x (orb, legacy voice path, legacy chat flow).
+(function () {
+  'use strict';
+  const VERSIONS = { three: '0.172.0', vrm: '3.3.3' };
+  const LOCAL = {
+    imports: {
+      'three': '/vendor/three/build/three.module.min.js',
+      'three/addons/': '/vendor/three/examples/jsm/',
+      'three/examples/jsm/': '/vendor/three/examples/jsm/',
+      '@pixiv/three-vrm': '/vendor/three-vrm/lib/three-vrm.module.min.js'
+    }
+  };
+  const CDN = {
+    imports: {
+      'three': `https://cdn.jsdelivr.net/npm/three@${VERSIONS.three}/build/three.module.min.js`,
+      'three/addons/': `https://cdn.jsdelivr.net/npm/three@${VERSIONS.three}/examples/jsm/`,
+      'three/examples/jsm/': `https://cdn.jsdelivr.net/npm/three@${VERSIONS.three}/examples/jsm/`,
+      '@pixiv/three-vrm': `https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@${VERSIONS.vrm}/lib/three-vrm.module.min.js`
+    }
+  };
+  const $ = (s, r = document) => r.querySelector(s);
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const NOVA2 = window.NOVA2 = { version: '2.0.0-dev', ready: false };
+
+  async function ensureImportMap() {
+    if (NOVA2.importMapReady) return;
+    let map = CDN, where = 'cdn';
+    try { const r = await fetch(LOCAL.imports.three, { method: 'HEAD' }); if (r.ok) { map = LOCAL; where = 'local'; } } catch { /* use CDN */ }
+    const s = document.createElement('script'); s.type = 'importmap'; s.textContent = JSON.stringify(map); document.head.appendChild(s);
+    NOVA2.importMapReady = where;
+  }
+
+  function css() {
+    const st = document.createElement('style');
+    st.textContent = `
+#coreStage .avatar3d{position:absolute;inset:0;width:100%;height:100%;z-index:2;pointer-events:none;display:block}
+#coreStage .avatar3d[hidden]{display:none}
+#coreStage.avatar-on #orb,#coreStage.avatar-on .core-center{opacity:0;transition:opacity .45s}
+#nova2Panel{width:min(100%,560px);margin:6px auto 0;font:13px/1.45 Inter,system-ui,sans-serif;color:#cfe9f5;background:#0b1424cc;border:1px solid #6fd3f522;border-radius:14px;backdrop-filter:blur(8px)}
+#nova2Panel>summary{cursor:pointer;list-style:none;padding:9px 14px;display:flex;gap:8px;align-items:center;min-height:40px}
+#nova2Panel>summary::-webkit-details-marker{display:none}
+#nova2Panel .dot{width:8px;height:8px;border-radius:50%;background:#5cf2cf;flex:none}
+#nova2Panel .dot.busy{background:#b69bff;animation:n2p 1s infinite alternate}#nova2Panel .dot.err{background:#ff6984}
+@keyframes n2p{to{opacity:.35}}
+#nova2Panel .sum{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#nova2Panel .body{padding:2px 14px 12px;display:grid;gap:10px;max-height:46vh;overflow:auto}
+#nova2Panel h4{margin:6px 0 2px;font:600 11px 'Space Grotesk',sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#7fc8e6}
+#nova2Panel .kv{display:grid;grid-template-columns:auto 1fr;gap:2px 10px}#nova2Panel .kv b{color:#8fb3c4;font-weight:500}
+#nova2Panel ul{margin:0;padding-left:16px}#nova2Panel li.err{color:#ff9aa9}
+#nova2Panel .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#nova2Panel button,#nova2Panel select{background:#12233a;color:#dff4ff;border:1px solid #6fd3f533;border-radius:10px;padding:8px 12px;min-height:38px;font:inherit}
+#nova2Panel input[type=range]{flex:1;min-width:120px}
+#nova2Panel .note{color:#8fb3c4;font-size:12px}`;
+    document.head.appendChild(st);
+  }
+
+  function buildUI() {
+    const stage = $('#coreStage'); if (!stage) return null;
+    const canvas = document.createElement('canvas'); canvas.className = 'avatar3d'; canvas.id = 'avatar3d'; canvas.hidden = true;
+    canvas.setAttribute('aria-label', 'NOVA 3D avatar'); stage.appendChild(canvas);
+    const d = document.createElement('details'); d.id = 'nova2Panel';
+    d.innerHTML = `<summary><i class="dot" id="n2dot"></i><span class="sum" id="n2sum">NOVA 2.0 · ready</span></summary>
+<div class="body">
+ <div><h4>Agent activity</h4><div class="kv" id="n2act"></div><ul id="n2steps"></ul></div>
+ <div><h4>Avatar</h4><div class="note" id="n2av">Starting…</div>
+  <div class="row" style="margin-top:6px"><button id="n2load">Load model (.vrm / .glb)</button><button id="n2rm" hidden>Remove</button>
+  <label>Quality <select id="n2q"><option>LOW</option><option>MEDIUM</option><option>HIGH</option></select></label></div>
+  <input type="file" id="n2file" accept=".vrm,.glb" hidden></div>
+ <div><h4>Voice</h4>
+  <div class="row"><label><input type="checkbox" id="n2mute"> Mute NOVA's voice</label><button id="n2stop">Stop speaking</button></div>
+  <div class="row"><span>Speed</span><input type="range" id="n2speed" min="0.7" max="1.2" step="0.05"></div>
+  <div class="row" id="n2exprow"><span>Expressiveness</span><input type="range" id="n2expr" min="0" max="1" step="0.05"><button id="n2exprst">Default</button></div>
+  <div class="row" id="n2voicerow" hidden><span>Voice</span><select id="n2voice"></select></div>
+  <div class="note" id="n2vnote"></div></div>
+</div>`;
+    stage.insertAdjacentElement('afterend', d);
+    return { stage, canvas, panel: d };
+  }
+
+  function wirePanel(ui) {
+    const act = { task: '', step: '', tool: '', provider: '', status: 'idle', done: [], errors: [] };
+    const render = () => {
+      const kv = [['Task', act.task || '—'], ['Step', act.step || '—'], ['Tool', act.tool || '—'], ['AI provider', act.provider || '—'], ['Status', act.status]];
+      $('#n2act').innerHTML = kv.map(([k, v]) => `<b>${k}</b><span>${esc(v)}</span>`).join('');
+      $('#n2steps').innerHTML = act.done.map(s => `<li>✓ ${esc(s)}</li>`).join('') + act.errors.map(s => `<li class="err">✗ ${esc(s)}</li>`).join('');
+      $('#n2dot').className = 'dot' + (act.status === 'running' ? ' busy' : act.status === 'error' ? ' err' : '');
+      $('#n2sum').textContent = act.status === 'running' ? `${act.step || 'Working'}${act.tool ? ' · ' + act.tool : ''}` : (NOVA2.avatarLine || 'NOVA 2.0 · ready');
+    };
+    window.addEventListener('nova:agent', e => {
+      const d = e.detail;
+      if (d.type === 'task_start') { Object.assign(act, { task: d.task.slice(0, 60), step: '', tool: '', status: 'running', done: [], errors: [] }); }
+      if (d.type === 'step_start') { act.step = d.step.label; act.tool = d.step.tool; }
+      if (d.type === 'step_done') act.done.push(`${d.step.label}${d.step.summary ? ' — ' + d.step.summary : ''}`);
+      if (d.type === 'step_error') act.errors.push(`${d.step.label}: ${d.error}`);
+      if (d.type === 'provider') act.provider = d.provider + (d.fallback ? ' (fallback)' : '');
+      if (d.type === 'done') act.status = d.ok ? 'completed' : d.cancelled ? 'cancelled' : 'error';
+      render();
+    });
+    render();
+
+    // avatar controls
+    const av = NOVA2.avatarCtl;
+    const setAv = s => {
+      $('#n2av').textContent = s.message + (s.model ? ` · ${s.model.name} (${s.model.kind.toUpperCase()}, lip sync: ${s.model.lipSync}${s.model.missing && s.model.missing.length ? '; no ' + s.model.missing.join('/') + ' expression' : ''})` : '');
+      $('#n2rm').hidden = !(s.model && s.model.source === 'device');
+      NOVA2.avatarLine = s.phase === 'ready' ? 'NOVA 2.0 · 3D avatar' : 'NOVA 2.0 · orb mode';
+      render();
+    };
+    $('#n2q').value = av.settings.quality;
+    av.onStatus(setAv);
+    $('#n2q').onchange = e => av.setQuality(e.target.value);
+    $('#n2load').onclick = () => $('#n2file').click();
+    $('#n2file').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { await av.loadFile(f); } catch (err) { window.NOVA_BRIDGE.toast(err.message); } };
+    $('#n2rm').onclick = () => av.removeUserModel();
+
+    // voice controls
+    const vs = NOVA2.voiceSettings, ve = NOVA2.voice;
+    $('#n2mute').checked = vs.muted; $('#n2mute').onchange = e => { vs.setMuted(e.target.checked); if (e.target.checked) ve.stop(); };
+    $('#n2stop').onclick = () => window.NOVA_BRIDGE.stopSpeech();
+    $('#n2speed').value = vs.speed; $('#n2speed').oninput = e => vs.setSpeed(e.target.value);
+    $('#n2expr').value = vs.expressiveness == null ? 0.4 : vs.expressiveness; $('#n2expr').oninput = e => vs.setExpressiveness(e.target.value);
+    $('#n2exprst').onclick = () => { vs.setExpressiveness(null); $('#n2expr').value = 0.4; };
+    const caps = () => {
+      const c = ve.capabilities();
+      $('#n2speed').disabled = !c.speed; $('#n2expr').disabled = !c.expressiveness; $('#n2exprst').disabled = !c.expressiveness;
+      $('#n2vnote').textContent = c.expressiveness ? 'Expressiveness lowers voice stability and adds style (supported by ElevenLabs). Emotion tags are not supported by the voice providers.' : 'The Somali voice provider has no speed, voice or expression controls.';
+    };
+    caps(); panelObserve(caps);
+    ve.listVoices().then(v => { if (v.length > 1) { $('#n2voicerow').hidden = false; $('#n2voice').innerHTML = v.map(x => `<option value="${esc(x.id)}">${esc(x.label)}</option>`).join(''); $('#n2voice').value = vs.voiceId || (v.find(x => x.default) || v[0]).id; $('#n2voice').onchange = e => vs.setVoice(e.target.value); } });
+  }
+  function panelObserve(fn) { // re-evaluate capabilities when the provider setting changes
+    let last = window.NOVA_BRIDGE.getCfg().ttsProvider;
+    setInterval(() => { const n = window.NOVA_BRIDGE.getCfg().ttsProvider; if (n !== last) { last = n; fn(); } }, 1500);
+  }
+
+  async function init() {
+    if (!window.NOVA_BRIDGE) return console.warn('[NOVA2] bridge missing; staying in 1.x mode');
+    const bridge = window.NOVA_BRIDGE;
+    try {
+      const [{ AgentCore }, { AudioManager }, { VoiceSettings }, { VoiceEngine }] = await Promise.all([
+        import('/src/agent/AgentCore.js'), import('/src/voice/AudioManager.js'), import('/src/voice/VoiceSettings.js'), import('/src/voice/VoiceEngine.js')]);
+      const audio = new AudioManager(); audio.installUnlock();
+      const voiceSettings = new VoiceSettings({ bridge });
+      NOVA2.voiceSettings = voiceSettings; NOVA2.audio = audio;
+      NOVA2.voice = new VoiceEngine({ bridge, settings: voiceSettings, audio });
+      NOVA2.agent = new AgentCore({ bridge });
+    } catch (e) { console.warn('[NOVA2] core modules failed, staying in 1.x mode', e); return; }
+
+    css();
+    const ui = buildUI(); if (!ui) return;
+    let AvatarController;
+    try { ({ AvatarController } = await import('/src/avatar/AvatarController.js')); }   // pure ES modules, no Three.js yet
+    catch (e) { console.warn('[NOVA2] avatar modules failed', e); return; }
+    NOVA2.avatarCtl = new AvatarController({ stage: ui.stage, canvas: ui.canvas, audioManager: NOVA2.audio });
+    wirePanel(ui);
+    NOVA2.ready = true;
+
+    // Heavy part (Three.js + model) starts only when the browser is idle, so chat/voice are never blocked.
+    const start = async () => { try { await ensureImportMap(); await NOVA2.avatarCtl.start(); } catch (e) { console.warn('[NOVA2] avatar start failed', e); } };
+    (window.requestIdleCallback || (f => setTimeout(f, 800)))(start, { timeout: 3000 });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+})();

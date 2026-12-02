@@ -1,0 +1,3 @@
+# Feature inventory (all preserved)
+AI chat; 6 providers + fallback + manual provider/model selection; system prompt + Somali/English; ElevenLabs TTS; Somali TTS; speech recognition (legacy `listen()`); Tavily search; research history; memory (+settings, edit); tasks; reminders/alarms + alarm audio; profile + picture; settings; drawer navigation; PWA; Capacitor Android; screen share page; social/apps pages.
+Verified by: `tests/preservation.test.mjs` (no function removed from index.html, all routes, providers/default models) and `tests/integration.test.mjs` (legacy path still runs when 2.0 modules are absent). Not verified in a real browser (see TEST_REPORT.md).

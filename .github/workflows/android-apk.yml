@@ -4,7 +4,7 @@ name: Build NOVA Android APK
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, master]
 
 jobs:
   build:
@@ -25,19 +25,21 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      - name: Prepare NOVA web files
-        run: |
-          mkdir -p www
-          cp index.html www/
-          cp manifest.json www/
-          cp sw.js www/
-          cp nova-icon.svg www/
-
+      # npm install (not ci): package-lock.json must be refreshed locally after the 2.0 dependency additions.
       - name: Install dependencies
         run: npm install
 
       - name: Install Local Notifications
         run: npm install @capacitor/local-notifications@^7.0.0
+
+      - name: Vendor Three.js and three-vrm for offline use
+        run: npm run vendor
+
+      - name: Run tests
+        run: npm test
+
+      - name: Prepare NOVA web files (app, modules, vendor libs, avatar assets)
+        run: npm run build:www
 
       - name: Add Android
         run: npx cap add android
