@@ -3,8 +3,10 @@
 // If a GLB ships its own idle clip it is played via AnimationMixer and our motion is layered additively on top.
 export const AvatarConfig = {
   // Arms down from T-pose (radians about Z). Tune per model if the arms look off.
-  armDown: 1.2,
-  lowerArmsForGlb: false
+  // ~π/2 (1.5708) is fully down; 1.5 leaves a natural ~4° so the arms aren't locked.
+  armDown: 1.35,
+  // Lower arms for plain GLB skeletons too (not just VRM), so they don't sit in T-pose.
+  lowerArmsForGlb: true
 };
 
 const BONE_ALIASES = {
@@ -23,9 +25,13 @@ const BONE_ALIASES = {
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 export class AnimationController {
-  constructor({ THREE, root, vrm = null, animations = [], expressions, reducedMotion = false }) {
+  constructor({ THREE, root, vrm = null, animations = [], expressions, reducedMotion = false,
+                armDown = AvatarConfig.armDown,
+                lowerArmsForGlb = AvatarConfig.lowerArmsForGlb,
+                elbow = 0.14 }) {
     this.THREE = THREE; this.root = root; this.vrm = vrm; this.expr = expressions;
     this.reduced = reducedMotion;
+    this.armDown = armDown; this.lowerArmsForGlb = lowerArmsForGlb; this.elbow = elbow;
     this.t = 0;
     this.pose = { tilt: 0, pitch: 0, yaw: 0, breath: 1, gazeWander: 1, lean: 0, gazeUp: 0, scan: 0, talk: 0 };
     this.poseTarget = { ...this.pose };
@@ -59,6 +65,11 @@ export class AnimationController {
   setPose(p) { this.poseTarget = { tilt: 0, pitch: 0, yaw: 0, breath: 1, gazeWander: 1, lean: 0, gazeUp: 0, scan: 0, talk: 0, ...p }; }
   setGaze(x, y) { this.gaze.x = clamp(x, -1, 1); this.gaze.y = clamp(y, -1, 1); }
   greet() { this.greetT = 0; }
+  setArmConfig(cfg = {}) {
+    if (typeof cfg.armDown === 'number') this.armDown = cfg.armDown;
+    if (typeof cfg.lowerArmsForGlb === 'boolean') this.lowerArmsForGlb = cfg.lowerArmsForGlb;
+    if (typeof cfg.elbow === 'number') this.elbow = cfg.elbow;
+  }
   _offset(name, x, y, z) {
     const b = this.bones[name]; if (!b) return;
     this._q.setFromEuler(this._e.set(x, y, z));
@@ -76,21 +87,16 @@ export class AnimationController {
     for (const key of Object.keys(this.pose)) this.pose[key] += ((this.poseTarget[key] ?? 0) - this.pose[key]) * k;
     const p = this.pose, t = this.t;
 
-    // eye saccades (small random gaze shifts) layered on tracking
-    this.nextSaccade -= dt;
-    if (this.nextSaccade <= 0) {
-      const w = p.gazeWander * m;
-      this.saccade = { x: (Math.random() - 0.5) * 0.5 * w, y: (Math.random() - 0.5) * 0.3 * w };
-      this.nextSaccade = (p.scan ? 0.35 : 0.9) + Math.random() * 2.2;
-    }
-    const gx = clamp(this.gaze.x + this.saccade.x + (p.scan ? Math.sin(t * 3) * 0.3 : 0), -1, 1);
-    const gy = clamp(this.gaze.y + this.saccade.y + p.gazeUp * 0.5, -1, 1);
-    const ks = 1 - Math.exp(-dt * 9);
-    this.gazeSmooth.x += (gx - this.gazeSmooth.x) * ks; this.gazeSmooth.y += (gy - this.gazeSmooth.y) * ks;
-    if (this.lookTarget) this.lookTarget.position.set(this.gazeSmooth.x * 1.2, 1.4 + this.gazeSmooth.y * 0.6, 2);
-    else { // GLB without lookAt: rotate eye bones when present
-      const ex = this.gazeSmooth.y * -0.25, ey = this.gazeSmooth.x * 0.35;
-      this._offset('leftEye', ex, ey, 0); this._offset('rightEye', ex, ey, 0);
+    // Keep the eyes focused directly on the viewer.
+    const ks = 1 - Math.exp(-dt * 7);
+    this.gazeSmooth.x += (0 - this.gazeSmooth.x) * ks;
+    this.gazeSmooth.y += (0 - this.gazeSmooth.y) * ks;
+
+    if (this.lookTarget) {
+      this.lookTarget.position.set(0, 1.4, 2);
+    } else {
+      this._offset('leftEye', 0, 0, 0);
+      this._offset('rightEye', 0, 0, 0);
     }
 
     // breathing + sway
@@ -107,8 +113,8 @@ export class AnimationController {
     this._offset('neck', hx * 0.3, hy * 0.3, hz * 0.3);
 
     // arms: lowered from T-pose; greeting wave temporarily raises the right arm
-    if (this.vrm || AnimationConfigGlb()) {
-      const down = AvatarConfig.armDown;
+    if (this.vrm || this.lowerArmsForGlb) {
+      const down = this.armDown;
       let rUp = down, rFore = 0;
       if (this.greetT >= 0) {
         this.greetT += dt;
@@ -117,9 +123,12 @@ export class AnimationController {
         rFore = Math.sin(g * 9) * 0.45 * ramp;       // wave
         if (g > 2.6) this.greetT = -1;
       }
-      this._offset('leftUpperArm', 0, 0, -down);
-      this._offset('rightUpperArm', 0, 0, rUp);
-      this._offset('rightLowerArm', 0, 0, rFore);
+      this._offset('leftUpperArm', 0, 0, down);
+      this._offset('rightUpperArm', 0, 0, -rUp);
+      // Relaxed elbow bend so the arms don't hang as rigid rods.
+      const elbow = this.elbow;
+      this._offset('rightLowerArm', 0, 0, rFore || elbow);
+      this._offset('leftLowerArm', 0, 0, -elbow);
     }
 
     // blinking (overlay, so it composes with emotions and lip sync)
@@ -128,10 +137,14 @@ export class AnimationController {
     if (this.blinkT >= 0) {
       this.blinkT += dt;
       const d = 0.16, v = this.blinkT < d / 2 ? this.blinkT / (d / 2) : 1 - (this.blinkT - d / 2) / (d / 2);
-      this.expr.setOverlay('blink', clamp(v, 0, 1));
-      if (this.blinkT >= d) { this.blinkT = -1; this.blinkAt = 2 + Math.random() * 4; this.expr.setOverlay('blink', 0); }
+      const blink = clamp(v, 0, 1);
+      this.expr.setOverlay('blink', blink);
+      this.expr.setOverlay('blinkLeft', blink);
+      this.expr.setOverlay('blinkRight', blink);
+      if (this.blinkT >= d) { this.blinkT = -1; this.blinkAt = 2 + Math.random() * 4; this.expr.setOverlay('blink', 0);
+        this.expr.setOverlay('blinkLeft', 0);
+        this.expr.setOverlay('blinkRight', 0); }
     }
   }
   dispose() { if (this.mixer) this.mixer.stopAllAction(); this.mixer = null; }
 }
-function AnimationConfigGlb() { return AvatarConfig.lowerArmsForGlb; }
