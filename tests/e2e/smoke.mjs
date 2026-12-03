@@ -14,7 +14,7 @@ const server = spawn(process.execPath, ['server.js'], { env: { ...process.env, P
 const stop = code => { server.kill(); process.exit(code); };
 for (let i = 0; i < 60; i++) { try { if ((await fetch(BASE + '/api/status')).ok) break; } catch { /* starting */ } await new Promise(r => setTimeout(r, 250)); }
 
-const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
+const browser = await chromium.launch({ args: ['--enable-webgl', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
 const context = await browser.newContext({ ...devices['Pixel 7'], serviceWorkers: 'allow' });
 const page = await context.newPage();
 const pageErrors = []; page.on('pageerror', e => pageErrors.push(e.message)); page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|fonts\.g|net::ERR/.test(m.text())) pageErrors.push(m.text()); });
@@ -38,11 +38,42 @@ try {
   check('NOVA 2.0 modules loaded (agent, voice, speech, avatar controller)', await page.evaluate(() => !!(NOVA2.agent && NOVA2.voice && NOVA2.speech && NOVA2.avatarCtl)));
   check('backend does not serve server.js or .env', (await fetch(BASE + '/server.js')).status === 404 && (await fetch(BASE + '/.env')).status === 404);
   await page.waitForFunction(() => ['no-model', 'fallback', 'ready'].includes(NOVA2.avatarCtl.status.phase), null, { timeout: 20000 });
-  const st = await page.evaluate(() => NOVA2.avatarCtl.status.phase);
-  check('no model installed -> orb fallback (phase no-model)', st === 'no-model', `(phase=${st})`);
+  const avatarStatus = await page.evaluate(() => {
+    let webgl = false;
+    try {
+      const c = document.createElement('canvas');
+      webgl = !!(c.getContext('webgl2') || c.getContext('webgl'));
+    } catch {}
+    return { phase: NOVA2.avatarCtl.status.phase, message: NOVA2.avatarCtl.status.message, webgl };
+  });
+  console.log('DIAG avatar startup:', JSON.stringify(avatarStatus));
+  const st = avatarStatus.phase;
+  check('no model installed -> expected orb state',
+    st === 'no-model' || (st === 'fallback' && !avatarStatus.webgl && /3D is not supported/i.test(avatarStatus.message)),
+    `(phase=${st}, webgl=${avatarStatus.webgl}, message=${avatarStatus.message})`);
   check('orb visible and 3D canvas hidden', await page.evaluate(() => { const o = document.querySelector('#orb').getBoundingClientRect(); return o.width > 50 && document.querySelector('#avatar3d').hidden === true && !document.querySelector('#coreStage').classList.contains('avatar-on'); }));
   await layout('orb mode');
-  check('Three.js and three-vrm resolve through the import map', await page.evaluate(async () => { const t = await import('three'), v = await import('@pixiv/three-vrm'); return typeof t.WebGLRenderer === 'function' && typeof v.VRMLoaderPlugin === 'function'; }));
+  const importProbe = await page.evaluate(() => new Promise(resolve => {
+    let done = false;
+    const finish = value => { if (!done) { done = true; resolve(value); } };
+    const script = document.createElement('script');
+    script.type = 'module';
+    script.textContent = `
+      import * as THREE from 'three';
+      import { VRMLoaderPlugin } from '@pixiv/three-vrm';
+      window.__novaImportMapProbe = {
+        three: typeof THREE.WebGLRenderer === 'function',
+        vrm: typeof VRMLoaderPlugin === 'function'
+      };
+    `;
+    script.onload = () => finish(window.__novaImportMapProbe || { error: 'module loaded without probe result' });
+    script.onerror = () => finish({ error: 'module script failed to load' });
+    document.head.appendChild(script);
+    setTimeout(() => finish(window.__novaImportMapProbe || { error: 'module probe timed out' }), 8000);
+  }));
+  check('Three.js and three-vrm resolve through the document import map',
+    importProbe.three === true && importProbe.vrm === true,
+    JSON.stringify(importProbe));
 
   // agent + state events + preserved data
   await page.evaluate(() => { window.__states = []; addEventListener('nova:state', e => __states.push(e.detail.state)); });
