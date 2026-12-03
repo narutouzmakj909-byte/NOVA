@@ -71,9 +71,12 @@ export class AvatarController {
     this._status('loading', `Loading ${found.name}…`);
     // A canvas whose GL context was released cannot be reused: always render into a fresh one.
     const fresh = this.canvas.cloneNode(false); this.canvas.replaceWith(fresh); this.canvas = fresh; fresh.hidden = true;
-    this.renderer = new AvatarRenderer({ canvas: this.canvas, container: this.layer || this.stage, getInsets: this.getInsets, quality: this.settings.quality, onContextLost: () => this._fail(new Error('GPU context lost')),
-      onFatal: e => this._fail(e),
+    let renderer;
+    renderer = new AvatarRenderer({ canvas: this.canvas, container: this.layer || this.stage, getInsets: this.getInsets, quality: this.settings.quality,
+      onContextLost: () => { if (this.renderer === renderer) this._fail(new Error('GPU context lost')); },
+      onFatal: e => { if (this.renderer === renderer) this._fail(e); },
       onAutoQuality: (q, why) => { this.settings.quality = q; save(this.settings); this._status(this.status.phase, `Quality lowered to ${q} (${why}).`); } });
+    this.renderer = renderer;
     if (this._active === false) this.renderer.setActive(false);
     const THREE = await this.renderer.init();
     const asset = await loadAvatar({ THREE, url: found.url, onProgress: e => { if (e.total) this._status('loading', `Loading ${found.name} ${Math.round(e.loaded / e.total * 100)}%`); } });
@@ -115,7 +118,9 @@ export class AvatarController {
   }
   unload(resetStatus) {
     if (this.anim) this.anim.dispose();
-    if (this.renderer) { this.renderer.dispose(); this.renderer = null; }
+    const renderer = this.renderer;
+    this.renderer = null;
+    if (renderer) renderer.dispose();
     if (this.found && this.found.revoke) this.found.revoke();
     this.anim = this.expr = this.lip = this.asset = this.found = null;
     if (resetStatus) this._status('idle', 'Avatar removed.');

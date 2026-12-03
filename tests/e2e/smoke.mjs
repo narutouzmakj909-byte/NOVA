@@ -38,14 +38,11 @@ try {
   check('NOVA 2.0 modules loaded (agent, voice, speech, avatar controller)', await page.evaluate(() => !!(NOVA2.agent && NOVA2.voice && NOVA2.speech && NOVA2.avatarCtl)));
   check('backend does not serve server.js or .env', (await fetch(BASE + '/server.js')).status === 404 && (await fetch(BASE + '/.env')).status === 404);
   await page.waitForFunction(() => ['no-model', 'fallback', 'ready'].includes(NOVA2.avatarCtl.status.phase), null, { timeout: 20000 });
-  const avatarStatus = await page.evaluate(() => {
-    let webgl = false;
-    try {
-      const c = document.createElement('canvas');
-      webgl = !!(c.getContext('webgl2') || c.getContext('webgl'));
-    } catch {}
-    return { phase: NOVA2.avatarCtl.status.phase, message: NOVA2.avatarCtl.status.message, webgl };
-  });
+  const avatarStatus = await page.evaluate(() => ({
+    phase: NOVA2.avatarCtl.status.phase,
+    message: NOVA2.avatarCtl.status.message,
+    webgl: !!NOVA2.avatarCtl.renderer?.renderer?.getContext()
+  }));
   console.log('DIAG avatar startup:', JSON.stringify(avatarStatus));
   const st = avatarStatus.phase;
   check('bundled VRM loads at startup', st === 'ready' && avatarStatus.webgl,
@@ -54,24 +51,20 @@ try {
     await page.evaluate(() => !document.querySelector('#avatar3d').hidden &&
       document.querySelector('#coreStage').classList.contains('avatar-on')));
   await layout('avatar mode');
-  const importProbe = await page.evaluate(() => new Promise(resolve => {
-    let done = false;
-    const finish = value => { if (!done) { done = true; resolve(value); } };
-    const script = document.createElement('script');
-    script.type = 'module';
-    script.textContent = `
-      import * as THREE from 'three';
-      import { VRMLoaderPlugin } from '@pixiv/three-vrm';
-      window.__novaImportMapProbe = {
+  const importProbe = await page.evaluate(async () => {
+    try {
+      const [THREE, vrmLib] = await Promise.all([
+        import('three'),
+        import('@pixiv/three-vrm')
+      ]);
+      return {
         three: typeof THREE.WebGLRenderer === 'function',
-        vrm: typeof VRMLoaderPlugin === 'function'
+        vrm: typeof vrmLib.VRMLoaderPlugin === 'function'
       };
-    `;
-    script.onload = () => finish(window.__novaImportMapProbe || { error: 'module loaded without probe result' });
-    script.onerror = () => finish({ error: 'module script failed to load' });
-    document.head.appendChild(script);
-    setTimeout(() => finish(window.__novaImportMapProbe || { error: 'module probe timed out' }), 8000);
-  }));
+    } catch (e) {
+      return { error: e.message };
+    }
+  });
   check('Three.js and three-vrm resolve through the document import map',
     importProbe.three === true && importProbe.vrm === true,
     JSON.stringify(importProbe));
