@@ -13,18 +13,21 @@ const load = () => { try { return JSON.parse(localStorage.getItem(KEY) || '{}');
 const save = v => { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch { /* storage full */ } };
 
 export class AvatarController {
-  constructor({ stage, canvas, audioManager, events = window }) {
-    this.stage = stage; this.canvas = canvas; this.am = audioManager; this.events = events;
+  constructor({ stage, canvas, layer = null, getInsets = null, audioManager, events = window }) {
+    this.stage = stage; this.canvas = canvas; this.layer = layer; this.getInsets = getInsets; this.am = audioManager; this.events = events;
     this.sm = new AvatarStateMachine();
     this.settings = { quality: defaultQuality(), ...load() };
     this.status = { phase: 'idle', message: 'No avatar model loaded. Using the NOVA orb.', model: null };
     this.listeners = new Set();
     this._offs = [];
   }
+  // Pause rendering when the voice view is not on screen (chat/settings pages cover it).
+  setActive(on) { this._active = !!on; if (this.renderer) this.renderer.setActive(on); }
   onStatus(fn) { this.listeners.add(fn); fn(this.status); return () => this.listeners.delete(fn); }
   _status(phase, message, extra = {}) {
     this.status = { ...this.status, phase, message, ...extra };
     this.stage.classList.toggle('avatar-on', phase === 'ready');
+    try { const b = this.stage.ownerDocument && this.stage.ownerDocument.body; if (b) b.classList.toggle('avatar-live', phase === 'ready'); } catch { /* no DOM */ }
     this.canvas.hidden = phase !== 'ready';
     for (const fn of this.listeners) { try { fn(this.status); } catch { /* ui error */ } }
     this.events.dispatchEvent(new CustomEvent('nova:avatar-status', { detail: this.status }));
@@ -68,9 +71,10 @@ export class AvatarController {
     this._status('loading', `Loading ${found.name}…`);
     // A canvas whose GL context was released cannot be reused: always render into a fresh one.
     const fresh = this.canvas.cloneNode(false); this.canvas.replaceWith(fresh); this.canvas = fresh; fresh.hidden = true;
-    this.renderer = new AvatarRenderer({ canvas: this.canvas, container: this.stage, quality: this.settings.quality, onContextLost: () => this._fail(new Error('GPU context lost')),
+    this.renderer = new AvatarRenderer({ canvas: this.canvas, container: this.layer || this.stage, getInsets: this.getInsets, quality: this.settings.quality, onContextLost: () => this._fail(new Error('GPU context lost')),
       onFatal: e => this._fail(e),
       onAutoQuality: (q, why) => { this.settings.quality = q; save(this.settings); this._status(this.status.phase, `Quality lowered to ${q} (${why}).`); } });
+    if (this._active === false) this.renderer.setActive(false);
     const THREE = await this.renderer.init();
     const asset = await loadAvatar({ THREE, url: found.url, onProgress: e => { if (e.total) this._status('loading', `Loading ${found.name} ${Math.round(e.loaded / e.total * 100)}%`); } });
     this.found = found; this.asset = asset;

@@ -1,4 +1,4 @@
-import { computeFraming, landmarksFromBones } from './framing.js';
+import { computeFraming, landmarksFromBones, fadeBand } from './framing.js';
 // Three.js renderer. Three is imported lazily (never at page load). Pauses when hidden, caps FPS by quality,
 // handles WebGL context loss, and disposes all GPU resources.
 import { PerformanceMonitor } from './PerformanceMonitor.js';
@@ -24,9 +24,9 @@ export function defaultQuality() {
 }
 
 export class AvatarRenderer {
-  constructor({ canvas, container, quality = defaultQuality(), onContextLost = () => {}, onFatal = () => {}, onAutoQuality = () => {} }) {
+  constructor({ canvas, container, quality = defaultQuality(), onContextLost = () => {}, onFatal = () => {}, onAutoQuality = () => {}, getInsets = null }) {
     this.canvas = canvas; this.container = container; this.qualityName = QUALITY[quality] ? quality : 'MEDIUM';
-    this.onContextLost = onContextLost; this.onFatal = onFatal; this.errors = 0;
+    this.getInsets = getInsets; this.active = true; this.onContextLost = onContextLost; this.onFatal = onFatal; this.errors = 0;
     this.perf = new PerformanceMonitor({ targetFps: QUALITY[this.qualityName].fps, quality: this.qualityName,
       onDowngrade: (q, why) => { this.setQuality(q); onAutoQuality(q, why); } });
     this.updaters = new Set();
@@ -77,18 +77,23 @@ export class AvatarRenderer {
     this.landmarks = landmarksFromBones({ boxTopY: box.max.y, chestY: chest ? chest.y : box.min.y + height * 0.67, upperArmX: arm ? arm.x : 0.11 });
     this.height = height; this._applyFraming();
   }
+  setActive(on) { this.active = !!on; this._sync(); }
   _applyFraming() {
     if (!this.landmarks || !this.camera) return;
-    const f = computeFraming({ ...this.landmarks, fov: this.camera.fov, aspect: this.camera.aspect });
+    let it = 0, ib = 0;
+    try { const H = this.container.clientHeight, ins = this.getInsets && this.getInsets(); if (ins && H) { it = Math.min(0.3, Math.max(0, ins.top / H)); ib = Math.min(0.4, Math.max(0, ins.bottom / H)); } } catch { /* no insets */ }
+    const f = computeFraming({ ...this.landmarks, fov: this.camera.fov, aspect: this.camera.aspect, insetTop: it, insetBottom: ib });
     this.camera.position.set(0, f.centerY, f.distance); this.camera.lookAt(0, f.centerY, 0);
     this.focusY = f.centerY; this.framing = f;
+    try { const fb = fadeBand(f, this.landmarks.bottom), st = this.container && this.container.style;   // hide everything below the chest
+      if (st) { st.setProperty('--fade-a', (fb.start * 100).toFixed(1) + '%'); st.setProperty('--fade-b', (fb.end * 100).toFixed(1) + '%'); } } catch { /* no DOM */ }
   }
   add(object) { this.scene.add(object); }
   addUpdater(fn) { this.updaters.add(fn); return () => this.updaters.delete(fn); }
   start() { if (this.running || this.disposed) return; this.running = true; this.clock.getDelta(); this._loop(performance.now()); }
   stop() { this.running = false; if (this.raf) cancelAnimationFrame(this.raf); this.raf = 0; }
   _sync() {
-    const should = this.visible && document.visibilityState === 'visible';
+    const should = this.visible && this.active && document.visibilityState === 'visible';
     if (should && !this.running && this.model) this.start(); else if (!should && this.running) this.stop();
   }
   _loop = now => {

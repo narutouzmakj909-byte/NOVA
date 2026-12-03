@@ -63,3 +63,23 @@ test('framing reports clipped shoulders instead of showing the waist on very nar
   assert.equal(f.shouldersClipped, true);
   assert.ok(f.visibleH <= (1.74 - 1.15) * 1.2 + 1e-9);
 });
+
+import { projectY, fadeBand } from '../src/avatar/framing.js';
+test('FULL-SCREEN layout with UI insets (real bone heights): head clear of header, shoulders+upper chest in, waist/hips/legs fully hidden', () => {
+  const top = Math.max(...j.accessors.filter(a => a.type === 'VEC3' && a.max).map(a => a.max[1]));
+  const lm = landmarksFromBones({ boxTopY: top, chestY: bone('chest')[1], upperArmX: bone('leftUpperArm')[0] });
+  // [aspect, insetTop, insetBottom]: tall phone, normal phone, small phone, landscape phone, tablet, desktop
+  for (const [aspect, it, ib] of [[0.46, 0.07, 0.19], [0.5, 0.08, 0.2], [0.6, 0.1, 0.24], [2.1, 0.17, 0.3], [0.75, 0.07, 0.15], [1.6, 0.09, 0.2]]) {
+    const f = computeFraming({ ...lm, fov: 26, aspect, insetTop: it, insetBottom: ib });
+    const tag = `aspect ${aspect}`;
+    assert.ok(projectY(top, f) >= it - 1e-6, `${tag}: hair top under the header`);
+    assert.ok(projectY(top, f) <= it + 0.1, `${tag}: excessive empty space above head`);
+    assert.ok(projectY(bone('upperChest')[1], f) < 1 - ib, `${tag}: upper chest hidden by bottom controls`);
+    assert.ok(projectY(bone('leftShoulder')[1], f) > it, `${tag}: shoulders under header`);
+    const fb = fadeBand(f, bone('chest')[1]);
+    assert.ok(projectY(bone('spine')[1], f) >= fb.end - 1e-6, `${tag}: waist (spine) not fully faded out`);
+    assert.ok(projectY(bone('hips')[1], f) >= fb.end - 1e-6, `${tag}: hips visible`);
+    assert.ok(fb.start < fb.end);
+    if (aspect >= 0.55) assert.ok(f.visibleW / 2 >= Math.abs(bone('leftUpperArm')[0]) + 0.05, `${tag}: shoulders clipped sideways`);
+  }
+});

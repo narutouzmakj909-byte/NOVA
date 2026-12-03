@@ -47,8 +47,17 @@
   function css() {
     const st = document.createElement('style');
     st.textContent = `
-#coreStage .avatar3d{position:absolute;inset:0;width:100%;height:100%;z-index:2;pointer-events:none;display:block}
-#coreStage .avatar3d[hidden]{display:none}
+/* Full-screen avatar: a fixed full-viewport layer behind the NOVA UI. Hidden (but sized) until a real model is ready. */
+#avatarLayer{position:fixed;left:0;top:0;width:100vw;height:100vh;height:100dvh;z-index:0;pointer-events:none;overflow:hidden;visibility:hidden;background:radial-gradient(120% 80% at 50% 35%,#16304f 0%,#0a1424 55%,#050a14 100%)}
+#avatarLayer .avatar3d{position:absolute;left:0;top:0;width:100%;height:100%;display:block;pointer-events:none}
+#avatarLayer .avatar3d[hidden]{display:none}
+#avatarLayer::after{content:'';position:absolute;left:0;top:0;right:0;bottom:0;background:linear-gradient(to bottom,#050a1400 var(--fade-a,72%),#050a14 var(--fade-b,84%));pointer-events:none}
+#avatarLayer::before{content:'';position:absolute;left:0;right:0;top:0;height:16%;background:linear-gradient(to bottom,#050a14c0,#050a1400);z-index:1;pointer-events:none}
+body.avatar-live.nova-voice-view #avatarLayer{visibility:visible}
+body.avatar-live.nova-voice-view header,body.avatar-live.nova-voice-view main{position:relative;z-index:2;background:transparent}
+body.avatar-live #coreStage #orb,body.avatar-live #coreStage .core-center{display:none}
+body.avatar-live #coreStage{background:transparent;pointer-events:none;min-height:0}
+@media (max-height:480px){#coreStage{min-height:96px}body.avatar-live #coreStage{min-height:0}}
 #coreStage.avatar-on #orb,#coreStage.avatar-on .core-center{opacity:0;transition:opacity .45s}
 #nova2Panel{width:min(100%,560px);margin:6px auto 16px;position:relative;z-index:1;font:13px/1.45 Inter,system-ui,sans-serif;color:#cfe9f5;background:#0b1424cc;border:1px solid #6fd3f522;border-radius:14px;backdrop-filter:blur(8px)}
 #nova2Panel>summary{cursor:pointer;list-style:none;padding:9px 14px;display:flex;gap:8px;align-items:center;min-height:40px}
@@ -73,7 +82,8 @@
   function buildUI() {
     const stage = $('#coreStage'); if (!stage) return null;
     const canvas = document.createElement('canvas'); canvas.className = 'avatar3d'; canvas.id = 'avatar3d'; canvas.hidden = true; canvas.style.pointerEvents = 'none'; canvas.style.touchAction = 'auto';
-    canvas.setAttribute('aria-label', 'NOVA 3D avatar'); stage.appendChild(canvas);
+    const layer = document.createElement('div'); layer.id = 'avatarLayer'; layer.setAttribute('aria-hidden', 'true'); layer.appendChild(canvas); document.body.insertBefore(layer, document.body.firstChild);
+    canvas.setAttribute('aria-label', 'NOVA 3D avatar');
     const chip = document.createElement('div'); chip.className = 'av-chip'; chip.id = 'avChip'; chip.hidden = true; chip.setAttribute('role', 'status'); stage.appendChild(chip);
     const d = document.createElement('details'); d.id = 'nova2Panel';
     d.innerHTML = `<summary><i class="dot" id="n2dot"></i><span class="sum" id="n2sum">NOVA 2.0 · ready</span></summary>
@@ -91,7 +101,7 @@
   <div class="note" id="n2vnote"></div></div>
 </div>`;
     stage.insertAdjacentElement('afterend', d);
-    return { stage, canvas, panel: d };
+    return { stage, canvas, layer, panel: d };
   }
 
   function wirePanel(ui) {
@@ -172,7 +182,17 @@
     let AvatarController;
     try { ({ AvatarController } = await import('/src/avatar/AvatarController.js')); }   // pure ES modules, no Three.js yet
     catch (e) { console.warn('[NOVA2] avatar modules failed', e); return; }
-    NOVA2.avatarCtl = new AvatarController({ stage: ui.stage, canvas: ui.canvas, audioManager: NOVA2.audio });
+    NOVA2.measureInsets = () => {   // CSS px of the full-screen canvas covered by NOVA's header and bottom controls
+      const H = ui.layer.clientHeight, hd = document.querySelector('header'), mic = document.getElementById('micBtn');
+      const top = hd ? Math.max(0, hd.getBoundingClientRect().bottom) : 0;
+      const bottom = mic && mic.offsetParent ? Math.max(0, H - (mic.getBoundingClientRect().top - 62)) : 0; // 62px = collapsed settings bar
+      return { top, bottom };
+    };
+    NOVA2.avatarCtl = new AvatarController({ stage: ui.stage, canvas: ui.canvas, layer: ui.layer, getInsets: NOVA2.measureInsets, audioManager: NOVA2.audio });
+    { const vv = document.getElementById('v-voice');
+      const sync = () => { const on = !!(vv && vv.classList.contains('on')); document.body.classList.toggle('nova-voice-view', on); NOVA2.avatarCtl.setActive(on); };
+      if (vv) new MutationObserver(sync).observe(vv, { attributes: true, attributeFilter: ['class'] });
+      sync(); }
     wirePanel(ui);
     NOVA2.ready = true;
 
