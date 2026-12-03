@@ -78,8 +78,11 @@ export class AvatarController {
       onAutoQuality: (q, why) => { this.settings.quality = q; save(this.settings); this._status(this.status.phase, `Quality lowered to ${q} (${why}).`); } });
     this.renderer = renderer;
     if (this._active === false) this.renderer.setActive(false);
+    this._status('loading', 'DIAG: initializing WebGL renderer');
     const THREE = await this.renderer.init();
+    this._status('loading', 'DIAG: WebGL ready; loading model');
     const asset = await loadAvatar({ THREE, url: found.url, onProgress: e => { if (e.total) this._status('loading', `Loading ${found.name} ${Math.round(e.loaded / e.total * 100)}%`); } });
+    this._status('loading', 'DIAG: model parsed; preparing avatar');
     this.found = found; this.asset = asset;
     this.expr = new ExpressionController({ vrm: asset.vrm, morphMeshes: asset.morphMeshes });
     this.anim = new AnimationController({ THREE, root: asset.scene, vrm: asset.vrm, animations: asset.animations, expressions: this.expr, reducedMotion: this._reduced() });
