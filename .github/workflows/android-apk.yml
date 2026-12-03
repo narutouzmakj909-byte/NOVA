@@ -4,7 +4,7 @@ name: Build NOVA Android APK
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, master]
 
 jobs:
   build:
@@ -25,22 +25,42 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      - name: Prepare NOVA web files
-        run: |
-          mkdir -p www
-          cp index.html www/
-          cp manifest.json www/
-          cp sw.js www/
-          cp nova-icon.svg www/
-
+      # npm ci only when the lockfile really matches package.json; otherwise npm install and publish a refreshed lock.
       - name: Install dependencies
-        run: npm install
+        run: |
+          if node scripts/check-lock.js; then
+            npm ci
+          else
+            echo "::warning::package-lock.json is out of date, using npm install. Download the 'package-lock-refreshed' artifact and commit it."
+            npm install
+          fi
 
-      - name: Install Local Notifications
-        run: npm install @capacitor/local-notifications@^7.0.0
+      - name: Upload refreshed package-lock.json
+        uses: actions/upload-artifact@v4
+        with:
+          name: package-lock-refreshed
+          path: package-lock.json
+
+      - name: Vendor Three.js and three-vrm (must ship inside the APK)
+        run: npm run vendor -- --strict
+
+      - name: Syntax checks
+        run: npm run check
+
+      - name: Run tests
+        run: npm test
+
+      - name: Prepare NOVA web files (app, modules, vendor libs, avatar assets)
+        run: npm run build:www
 
       - name: Add Android
         run: npx cap add android
+
+      - name: Allow microphone (native speech recognition)
+        run: |
+          MANIFEST=android/app/src/main/AndroidManifest.xml
+          grep -q "android.permission.RECORD_AUDIO" "$MANIFEST" || sed -i 's#</manifest>#    <uses-permission android:name="android.permission.RECORD_AUDIO" />\n</manifest>#' "$MANIFEST"
+          grep -q "android.permission.RECORD_AUDIO" "$MANIFEST"
 
       - name: Sync Android
         run: npx cap sync android
@@ -49,8 +69,39 @@ jobs:
         working-directory: android
         run: ./gradlew assembleDebug
 
+      - name: Verify APK contains the NOVA 2.0 web assets
+        run: |
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          test -s "$APK"
+          unzip -l "$APK" > apk-contents.txt
+          for f in assets/public/index.html assets/public/src/nova2/bootstrap.js assets/public/src/avatar/AvatarController.js assets/public/src/voice/SpeechRecognition.js assets/public/vendor/three/build/three.module.min.js assets/public/vendor/three-vrm/lib/three-vrm.module.min.js assets/public/assets/avatar/nova.vrm assets/public/src/avatar/framing.js assets/public/src/avatar/AvatarRenderer.js assets/public/src/avatar/AvatarLoader.js assets/public/src/avatar/AnimationController.js assets/public/src/avatar/ExpressionController.js assets/public/src/avatar/LipSyncController.js; do
+            grep -q "$f" apk-contents.txt || { echo "MISSING in APK: $f"; exit 1; }
+          done
+          # the real character must be the exact 14,198,800-byte VRM, not a stub or a different file
+          VRM_SIZE=$(awk '/assets\/public\/assets\/avatar\/nova.vrm/{print $1}' apk-contents.txt)
+          [ "$VRM_SIZE" = "14198800" ] || { echo "nova.vrm in APK is $VRM_SIZE bytes, expected 14198800"; exit 1; }
+          echo "APK contains nova.vrm ($VRM_SIZE bytes)"
+          if grep -qE "assets/public/(server\.js|\.env)" apk-contents.txt; then echo "backend files leaked into APK"; exit 1; fi
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: NOVA-AI-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: |
+            android/app/build/outputs/apk/debug/app-debug.apk
+            apk-contents.txt
+
+  # Real-browser smoke test (Chromium via Playwright). Non-blocking until it has been proven green once on this repo.
+  e2e-smoke:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install
+      - run: npm run vendor -- --strict
+      - run: npm install --no-save playwright@1.49.1
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/e2e/smoke.mjs

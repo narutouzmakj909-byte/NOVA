@@ -1,0 +1,46 @@
+name: Refresh package-lock.json
+
+# One click, no local machine needed: regenerates the lockfile from package.json, proves a clean `npm ci`,
+# runs the tests and the www build, and only then commits package-lock.json to the branch you ran it on.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  lock:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout NOVA
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Regenerate lockfile (no node_modules needed)
+        run: npm install --package-lock-only
+
+      - name: Lockfile matches package.json
+        run: npm run check:lock
+
+      - name: Clean install with npm ci
+        run: |
+          rm -rf node_modules
+          npm ci
+
+      - name: Tests, syntax checks and www build
+        run: |
+          npm test
+          npm run check
+          npm run build:www
+
+      - name: Commit package-lock.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json
+          git diff --cached --quiet && echo "lockfile already up to date" || git commit -m "chore: refresh package-lock.json"
+          git push

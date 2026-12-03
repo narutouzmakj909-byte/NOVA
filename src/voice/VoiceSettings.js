@@ -1,0 +1,32 @@
+// Voice settings. Speed and volume stay in the existing NOVA config (nova.cfg) so old settings keep working;
+// new options live under nova.voice and are only sent to the server when the user changed them.
+const KEY = 'nova.voice';
+const DEFAULTS = { muted: false, voiceId: '', expressiveness: null };   // null = provider defaults (identical to NOVA 1.x)
+
+export class VoiceSettings {
+  constructor({ bridge, storage = globalThis.localStorage }) {
+    this.bridge = bridge; this.storage = storage;
+    try { this.data = { ...DEFAULTS, ...JSON.parse(storage.getItem(KEY) || '{}') }; } catch { this.data = { ...DEFAULTS }; }
+  }
+  _save() { try { this.storage.setItem(KEY, JSON.stringify(this.data)); } catch { /* storage full */ } }
+  get muted() { return !!this.data.muted; }
+  get speed() { return Number(this.bridge.getCfg().speed) || 1; }
+  get volume() { return this.bridge.getCfg().vol; }
+  get provider() { return this.bridge.getCfg().ttsProvider || 'elevenlabs'; }
+  get voiceId() { return this.data.voiceId; }
+  get expressiveness() { return this.data.expressiveness; }
+  setMuted(v) { this.data.muted = !!v; this._save(); }
+  setSpeed(v) { const cfg = this.bridge.getCfg(); cfg.speed = Math.max(0.7, Math.min(1.2, Number(v) || 1)); this.bridge.saveCfg(); }
+  setVoice(id) { this.data.voiceId = String(id || ''); this._save(); }
+  setExpressiveness(v) { this.data.expressiveness = v == null ? null : Math.max(0, Math.min(1, Number(v))); this._save(); }
+  // Body fields for the ElevenLabs endpoint. Lower stability + some style = more expressive delivery (supported by the provider).
+  elevenBody(text) {
+    const b = { text, speed: this.speed };
+    if (this.data.voiceId) b.voice_id = this.data.voiceId;
+    if (this.data.expressiveness != null) {
+      b.stability = +(0.75 - 0.5 * this.data.expressiveness).toFixed(2);
+      b.style = +(0.6 * this.data.expressiveness).toFixed(2);
+    }
+    return b;
+  }
+}
