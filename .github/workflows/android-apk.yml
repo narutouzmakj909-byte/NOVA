@@ -74,16 +74,22 @@ jobs:
           APK=android/app/build/outputs/apk/debug/app-debug.apk
           test -s "$APK"
           unzip -l "$APK" > apk-contents.txt
-          for f in assets/public/index.html assets/public/src/nova2/bootstrap.js assets/public/src/avatar/AvatarController.js assets/public/src/voice/SpeechRecognition.js assets/public/vendor/three/build/three.module.min.js assets/public/vendor/three-vrm/lib/three-vrm.module.min.js; do
+          for f in assets/public/index.html assets/public/src/nova2/bootstrap.js assets/public/src/avatar/AvatarController.js assets/public/src/voice/SpeechRecognition.js assets/public/vendor/three/build/three.module.min.js assets/public/vendor/three-vrm/lib/three-vrm.module.min.js assets/public/assets/avatar/nova.vrm assets/public/src/avatar/framing.js assets/public/src/avatar/AvatarRenderer.js assets/public/src/avatar/AvatarLoader.js assets/public/src/avatar/AnimationController.js assets/public/src/avatar/ExpressionController.js assets/public/src/avatar/LipSyncController.js; do
             grep -q "$f" apk-contents.txt || { echo "MISSING in APK: $f"; exit 1; }
           done
+          # the real character must be the exact 14,198,800-byte VRM, not a stub or a different file
+          VRM_SIZE=$(awk '/assets\/public\/assets\/avatar\/nova.vrm/{print $1}' apk-contents.txt)
+          [ "$VRM_SIZE" = "14198800" ] || { echo "nova.vrm in APK is $VRM_SIZE bytes, expected 14198800"; exit 1; }
+          echo "APK contains nova.vrm ($VRM_SIZE bytes)"
           if grep -qE "assets/public/(server\.js|\.env)" apk-contents.txt; then echo "backend files leaked into APK"; exit 1; fi
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: NOVA-AI-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: |
+            android/app/build/outputs/apk/debug/app-debug.apk
+            apk-contents.txt
 
   # Real-browser smoke test (Chromium via Playwright). Non-blocking until it has been proven green once on this repo.
   e2e-smoke:
