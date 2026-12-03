@@ -2,23 +2,6 @@
 // if any part fails, NOVA keeps working exactly like 1.x (orb, legacy voice path, legacy chat flow).
 (function () {
   'use strict';
-  const VERSIONS = { three: '0.172.0', vrm: '3.3.3' };
-  const LOCAL = {
-    imports: {
-      'three': '/vendor/three/build/three.module.min.js',
-      'three/addons/': '/vendor/three/examples/jsm/',
-      'three/examples/jsm/': '/vendor/three/examples/jsm/',
-      '@pixiv/three-vrm': '/vendor/three-vrm/lib/three-vrm.module.min.js'
-    }
-  };
-  const CDN = {
-    imports: {
-      'three': `https://cdn.jsdelivr.net/npm/three@${VERSIONS.three}/build/three.module.min.js`,
-      'three/addons/': `https://cdn.jsdelivr.net/npm/three@${VERSIONS.three}/examples/jsm/`,
-      'three/examples/jsm/': `https://cdn.jsdelivr.net/npm/three@${VERSIONS.three}/examples/jsm/`,
-      '@pixiv/three-vrm': `https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@${VERSIONS.vrm}/lib/three-vrm.module.min.js`
-    }
-  };
   const $ = (s, r = document) => r.querySelector(s);
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const NOVA2 = window.NOVA2 = { version: '2.0.0-dev', ready: false };
@@ -38,10 +21,22 @@
 
   async function ensureImportMap() {
     if (NOVA2.importMapReady) return;
-    let map = CDN, where = 'cdn';
-    try { const r = await fetch(LOCAL.imports.three, { method: 'HEAD' }); if (r.ok) { map = LOCAL; where = 'local'; } } catch { /* use CDN */ }
-    const s = document.createElement('script'); s.type = 'importmap'; s.textContent = JSON.stringify(map); document.head.appendChild(s);
-    NOVA2.importMapReady = where;
+
+    const script = document.querySelector('script[type="importmap"]');
+    if (!script) throw new Error('Required static import map is missing');
+
+    let imports;
+    try {
+      imports = JSON.parse(script.textContent || '{}').imports || {};
+    } catch {
+      throw new Error('Static import map contains invalid JSON');
+    }
+
+    if (!imports.three || !imports['@pixiv/three-vrm']) {
+      throw new Error('Static import map is missing required Three.js modules');
+    }
+
+    NOVA2.importMapReady = 'document';
   }
 
   function css() {

@@ -8,7 +8,7 @@ import { makeTestGlb } from './make-test-glb.mjs';
 
 const PORT = 5055, BASE = `http://localhost:${PORT}`;
 const results = []; const check = (name, ok, extra = '') => { results.push({ name, ok: !!ok }); console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${extra ? '  ' + extra : ''}`); };
-const wav = () => { const n = 4410, b = Buffer.alloc(44 + n * 2); b.write('RIFF', 0); b.writeUInt32LE(36 + n * 2, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(44100, 24); b.writeUInt32LE(88200, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(n * 2, 40); for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(Math.sin(i / 8) * 8000), 44 + i * 2); return b; };
+const wav = () => { const n = 44100, b = Buffer.alloc(44 + n * 2); b.write('RIFF', 0); b.writeUInt32LE(36 + n * 2, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(44100, 24); b.writeUInt32LE(88200, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(n * 2, 40); for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(Math.sin(i / 8) * 8000), 44 + i * 2); return b; };
 
 const server = spawn(process.execPath, ['server.js'], { env: { ...process.env, PORT: String(PORT) }, stdio: 'inherit' });
 const stop = code => { server.kill(); process.exit(code); };
@@ -118,7 +118,7 @@ try {
     await page.evaluate(() => dispatchEvent(new CustomEvent('nova:state', { detail: { state: 'speaking' } })));
     check(`${m.label}: SPEAKING state reaches the avatar`, await page.evaluate(() => NOVA2.avatarCtl.sm.state === 'SPEAKING'));
     const lip = await page.evaluate(async () => { const p = NOVA2.voice.speak('Testing lip sync.'); await new Promise(r => setTimeout(r, 150)); const mode = NOVA2.avatarCtl.lip.mode; await p; return mode; });
-    check(`${m.label}: lip sync attached to the real audio`, lip === 'analyser' || lip === 'envelope', `(mode=${lip})`);
+    check(`${m.label}: lip-sync audio source attached`, lip === 'analyser' || lip === 'envelope', `(mode=${lip})`);
     await layout(m.label);
     await page.evaluate(() => dispatchEvent(new CustomEvent('nova:state', { detail: { state: 'idle' } })));
   }
