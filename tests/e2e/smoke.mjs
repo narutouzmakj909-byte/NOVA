@@ -48,11 +48,12 @@ try {
   });
   console.log('DIAG avatar startup:', JSON.stringify(avatarStatus));
   const st = avatarStatus.phase;
-  check('no model installed -> expected orb state',
-    st === 'no-model' || (st === 'fallback' && !avatarStatus.webgl && /3D is not supported/i.test(avatarStatus.message)),
+  check('bundled VRM loads at startup', st === 'ready' && avatarStatus.webgl,
     `(phase=${st}, webgl=${avatarStatus.webgl}, message=${avatarStatus.message})`);
-  check('orb visible and 3D canvas hidden', await page.evaluate(() => { const o = document.querySelector('#orb').getBoundingClientRect(); return o.width > 50 && document.querySelector('#avatar3d').hidden === true && !document.querySelector('#coreStage').classList.contains('avatar-on'); }));
-  await layout('orb mode');
+  check('bundled VRM canvas visible and avatar layer active',
+    await page.evaluate(() => !document.querySelector('#avatar3d').hidden &&
+      document.querySelector('#coreStage').classList.contains('avatar-on')));
+  await layout('avatar mode');
   const importProbe = await page.evaluate(() => new Promise(resolve => {
     let done = false;
     const finish = value => { if (!done) { done = true; resolve(value); } };
@@ -93,12 +94,32 @@ try {
   if (process.env.NOVA_TEST_MODEL) models.push({ name: process.env.NOVA_TEST_MODEL.split('/').pop(), buffer: fs.readFileSync(process.env.NOVA_TEST_MODEL), label: 'REAL model ' + process.env.NOVA_TEST_MODEL });
   for (const m of models) {
     await page.setInputFiles('#n2file', { name: m.name, mimeType: 'application/octet-stream', buffer: m.buffer });
-    await page.waitForFunction(() => ['ready', 'fallback'].includes(NOVA2.avatarCtl.status.phase), null, { timeout: 60000 });
+    await page.waitForFunction(() => ['loading', 'ready', 'fallback'].includes(NOVA2.avatarCtl.status.phase), null, { timeout: 30000 });
+    if (await page.evaluate(() => NOVA2.avatarCtl.status.phase) === 'loading') {
+      await page.waitForFunction(() => ['ready', 'fallback'].includes(NOVA2.avatarCtl.status.phase), null, { timeout: 60000 });
+    }
     const s = await page.evaluate(() => ({ phase: NOVA2.avatarCtl.status.phase, msg: NOVA2.avatarCtl.status.message, model: NOVA2.avatarCtl.status.model }));
     check(`${m.label}: loads and avatar replaces the orb`, s.phase === 'ready', s.phase === 'ready' ? `(${s.model.kind}, ${s.model.stats.triangles} triangles, caps: ${JSON.stringify(s.model.expressions)})` : s.msg);
     if (s.phase !== 'ready') continue;
-    const f0 = await page.evaluate(() => NOVA2.avatarCtl.renderer.renderer.info.render.frame); await page.waitForTimeout(1200);
-    const f1 = await page.evaluate(() => NOVA2.avatarCtl.renderer.renderer.info.render.frame);
+    const frameState = await page.evaluate(() => {
+      const ar = NOVA2.avatarCtl.renderer;
+      const gl = ar && ar.renderer;
+      return {
+        running: !!(ar && ar.running),
+        hasWebGLRenderer: !!gl,
+        frame: gl && gl.info && gl.info.render ? gl.info.render.frame : null
+      };
+    });
+    check(`${m.label}: WebGL renderer initialized and running`,
+      frameState.running && frameState.hasWebGLRenderer && Number.isFinite(frameState.frame),
+      JSON.stringify(frameState));
+    if (!frameState.running || !frameState.hasWebGLRenderer || !Number.isFinite(frameState.frame)) continue;
+    const f0 = frameState.frame;
+    await page.waitForTimeout(1200);
+    const f1 = await page.evaluate(() => {
+      const gl = NOVA2.avatarCtl.renderer?.renderer;
+      return gl?.info?.render?.frame ?? -1;
+    });
     check(`${m.label}: render loop is running`, f1 - f0 > 5, `(${f1 - f0} frames/1.2s)`);
     check(`${m.label}: canvas has painted pixels`, await page.evaluate(() => { const c = document.querySelector('#avatar3d'); return c.width > 0 && !c.hidden; }));
     await page.evaluate(() => dispatchEvent(new CustomEvent('nova:state', { detail: { state: 'speaking' } })));
@@ -109,8 +130,10 @@ try {
     await page.evaluate(() => dispatchEvent(new CustomEvent('nova:state', { detail: { state: 'idle' } })));
   }
   await page.click('#n2rm', { force: true }).catch(() => {});
-  await page.waitForFunction(() => NOVA2.avatarCtl.status.phase === 'no-model', null, { timeout: 20000 }).catch(() => {});
-  check('removing the model returns to the orb', await page.evaluate(() => NOVA2.avatarCtl.status.phase === 'no-model' && document.querySelector('#avatar3d').hidden));
+  await page.waitForFunction(() => ['ready', 'no-model', 'fallback'].includes(NOVA2.avatarCtl.status.phase), null, { timeout: 30000 });
+  check('removing uploaded model restores the bundled avatar',
+    await page.evaluate(() => NOVA2.avatarCtl.status.phase === 'ready' &&
+      !document.querySelector('#avatar3d').hidden));
 
   // PWA offline
   await page.evaluate(() => navigator.serviceWorker.ready); await page.reload(); await page.waitForFunction(() => navigator.serviceWorker.controller, null, { timeout: 10000 }).catch(() => {});
