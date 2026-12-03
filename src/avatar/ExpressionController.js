@@ -4,7 +4,7 @@ const GLB_ALIASES = {
   happy: ['happy', 'joy', 'smile', 'mouthSmile', 'Fcl_ALL_Joy'],
   sad: ['sad', 'sorrow', 'mouthFrown', 'Fcl_ALL_Sorrow'],
   relaxed: ['relaxed', 'fun', 'Fcl_ALL_Fun'],
-  surprised: ['surprised', 'surprise', 'Fcl_ALL_Surprised', 'jawOpen'],
+  surprised: ['surprised', 'Surprised', 'surprise', 'Fcl_ALL_Surprised', 'jawOpen'],
   angry: ['angry', 'Fcl_ALL_Angry'],
   blink: ['blink', 'Blink', 'eyeBlink', 'Fcl_EYE_Close', 'eyeBlinkLeft'],
   aa: ['aa', 'A', 'viseme_aa', 'Fcl_MTH_A', 'jawOpen'],

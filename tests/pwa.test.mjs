@@ -15,7 +15,7 @@ test('manifest is installable: name, standalone, start_url and an icon file that
 function loadSw() {
   const listeners = {}, cache = new Map(), store = new Map();
   const caches = {
-    open: async () => ({ addAll: async urls => urls.forEach(u => cache.set(u, 'x')), put: async (r, res) => cache.set(r.url, res) }),
+    open: async () => ({ addAll: async urls => urls.forEach(u => cache.set(u, 'x')), put: async (r, res) => cache.set(r.url, res), match: async r => cache.get(r.url) }),
     keys: async () => ['nova-v1', 'nova-v2'], delete: async k => { store.set('deleted', k); return true; },
     match: async r => cache.get(typeof r === 'string' ? r : r.url) || undefined
   };
@@ -29,7 +29,10 @@ test('service worker: precaches the shell, removes old caches, ignores API/model
   assert.ok(sw.cache.has('/') && sw.cache.has('/manifest.json'));
   sw.listeners.activate({ waitUntil: p => { wait = p; } }); await wait; assert.equal(sw.store.get('deleted'), 'nova-v1');
   const handled = url => { let r = null; sw.listeners.fetch({ request: { method: 'GET', url, headers: new Headers() }, respondWith: p => { r = p; } }); return r; };
-  assert.equal(handled('https://nova.test/api/chat'), null); assert.equal(handled('https://nova.test/assets/avatar/nova.vrm'), null); assert.equal(handled('https://other.test/x.js'), null);
+  assert.equal(handled('https://nova.test/api/chat'), null); assert.equal(handled('https://nova.test/assets/avatar/other.bin'), null); assert.equal(handled('https://other.test/x.js'), null);
+  // the bundled avatar model IS handled (cache-first in its own versioned cache), but range requests are not
+  sw.cache.set('https://nova.test/assets/avatar/nova.vrm', 'MODEL'); assert.equal(await handled('https://nova.test/assets/avatar/nova.vrm'), 'MODEL', 'model served cache-first');
+  { let r = null; sw.listeners.fetch({ request: { method: 'GET', url: 'https://nova.test/assets/avatar/nova.vrm', headers: new Headers({ range: 'bytes=0-9' }) }, respondWith: p => { r = p; } }); assert.equal(r, null, 'range requests bypass the SW'); }
   sw.cache.set('https://nova.test/index.html', 'CACHED');
   assert.equal(await handled('https://nova.test/index.html'), 'CACHED', 'offline falls back to cache');
 });

@@ -1,16 +1,14 @@
 # NOVA avatar model
 
-Put ONE of these files here (VRM is preferred because it carries expressions and eye tracking):
+`nova.vrm` — the bundled 3D character (VRM 0.x, UniVRM 0.44, 14.2 MB, 27,002 triangles, 28 textures,
+54 humanoid bones, 18 spring-bone groups for hair/clothes).
 
-    assets/avatar/nova.vrm      <- VRM 0.x or 1.0 anime character
-    assets/avatar/nova.glb      <- any rigged GLB (humanoid bones, optional blendshapes)
+- Author (from the file's metadata): VRoid Project (ヴィータ / "Vita"). Selected by the project owner as VRoid Hub "AvatarSample_3";
+  the file's embedded title/author match a VRoid Project sample, but the model name could not be confirmed from the file alone.
+- License (embedded in the file, VRoid Hub terms): redistribution allowed, commercial use allowed, modification allowed,
+  credit unnecessary, violent/sexual expression allowed. See `otherLicenseUrl` inside the VRM metadata.
+- Expressions present: A I U E O (lip sync), Blink / Blink_L / Blink_R, Joy, Fun, Sorrow, Angry, Surprised (custom), Extra.
 
-Reload NOVA: the 3D avatar replaces the orb automatically. No code changes needed.
-
-Alternative without touching the repo: open NOVA > Avatar panel > "Load model" and pick a .vrm / .glb from the phone.
-It is stored on the device (IndexedDB) and survives restarts.
-
-Rules:
-- Only use a model whose licence lets you use it in an app (check the VRM licence fields, e.g. VRoid Hub "allowed use").
-- Keep it under ~25 MB for phones (VRoid Studio exports are usually 10-20 MB). Fewer than ~70k triangles and 2K textures is a good mobile target.
-- Do not commit models you do not have redistribution rights for.
+To replace the model: overwrite `nova.vrm` and bump `AVATAR_CACHE` in `sw.js` so installed PWAs re-download it.
+Users can also load their own `.vrm`/`.glb` from Settings → Avatar (stored on-device only).
+Touch/pointer input never drives the avatar; `tests/vrm-asset.test.mjs` enforces this.

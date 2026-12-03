@@ -41,14 +41,8 @@ export class AvatarController {
       if (d.type === 'step_error') this.sm.react('CONFUSED');
       if (d.type === 'greet') this.greet();
     });
-    on(window, 'pointermove', e => this._pointer(e), { passive: true });
-    on(window, 'pointerdown', e => this._pointer(e), { passive: true });
+    // Touch/pointer input intentionally does NOT drive the avatar (no gaze-follow, no reactions).
     this._offs.push(this.sm.subscribe(s => this._applyState(s)));
-  }
-  _pointer(e) {
-    if (!this.anim) return;
-    const r = this.stage.getBoundingClientRect(); if (!r.width) return;
-    this.anim.setGaze(((e.clientX - r.left) / r.width - 0.5) * 2, -((e.clientY - r.top) / r.height - 0.5) * 2);
   }
   _applyState(s) {
     const p = StateProfiles[s] || StateProfiles.IDLE;
@@ -83,7 +77,7 @@ export class AvatarController {
     this.expr = new ExpressionController({ vrm: asset.vrm, morphMeshes: asset.morphMeshes });
     this.anim = new AnimationController({ THREE, root: asset.scene, vrm: asset.vrm, animations: asset.animations, expressions: this.expr, reducedMotion: this._reduced() });
     this.lip = new LipSyncController({ audioManager: this.am, expressions: this.expr });
-    this.renderer.setModel(asset.scene);
+    this.renderer.setModel(asset.scene, asset.vrm);
     this.renderer.addUpdater(dt => {
       this.sm.tick(); this.anim.update(dt); this.lip.update(dt); this.expr.update(dt);
       if (asset.vrm) asset.vrm.update(dt);       // spring bones, lookAt, expression apply

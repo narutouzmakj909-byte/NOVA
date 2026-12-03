@@ -1,3 +1,4 @@
+import { computeFraming, landmarksFromBones } from './framing.js';
 // Three.js renderer. Three is imported lazily (never at page load). Pauses when hidden, caps FPS by quality,
 // handles WebGL context loss, and disposes all GPU resources.
 import { PerformanceMonitor } from './PerformanceMonitor.js';
@@ -65,19 +66,22 @@ export class AvatarRenderer {
     if (!w || !h) return;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, QUALITY[this.qualityName].pixelRatio));
     this.renderer.setSize(w, h, false);
-    this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
+    this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); this._applyFraming();
   }
-  // Frame the upper body of whatever model was loaded.
-  frame(object) {
+  // Frame head -> upper chest with both shoulders visible (see framing.js). `vrm` gives bone landmarks.
+  frame(object, vrm) {
     const THREE = this.THREE, box = new THREE.Box3().setFromObject(object);
-    const size = box.getSize(new THREE.Vector3()), min = box.min;
-    const height = size.y || 1.6;
-    const focusY = min.y + height * 0.78;            // head/shoulders
-    const visibleH = height * 0.42;                   // bust shot
-    const dist = (visibleH / 2) / Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
-    this.camera.position.set(0, focusY, dist * Math.max(1, 1 / Math.min(1.2, this.camera.aspect + 0.35)));
-    this.camera.lookAt(0, focusY - height * 0.03, 0);
-    this.focusY = focusY; this.height = height;
+    const h = vrm && vrm.humanoid, bone = n => { try { const b = h && h.getRawBoneNode(n); if (!b) return null; object.updateMatrixWorld(true); return b.getWorldPosition(new THREE.Vector3()); } catch { return null; } };
+    const chest = bone('chest') || bone('upperChest') || bone('spine'), arm = bone('leftUpperArm') || bone('rightUpperArm');
+    const height = box.max.y - box.min.y || 1.6;
+    this.landmarks = landmarksFromBones({ boxTopY: box.max.y, chestY: chest ? chest.y : box.min.y + height * 0.67, upperArmX: arm ? arm.x : 0.11 });
+    this.height = height; this._applyFraming();
+  }
+  _applyFraming() {
+    if (!this.landmarks || !this.camera) return;
+    const f = computeFraming({ ...this.landmarks, fov: this.camera.fov, aspect: this.camera.aspect });
+    this.camera.position.set(0, f.centerY, f.distance); this.camera.lookAt(0, f.centerY, 0);
+    this.focusY = f.centerY; this.framing = f;
   }
   add(object) { this.scene.add(object); }
   addUpdater(fn) { this.updaters.add(fn); return () => this.updaters.delete(fn); }
@@ -104,7 +108,7 @@ export class AvatarRenderer {
       if (++this.errors >= 5) { this.stop(); this.onFatal(e); }
     }
   };
-  setModel(object) { this.model = object; this.scene.add(object); this.frame(object); this._sync(); }
+  setModel(object, vrm) { this.model = object; this.scene.add(object); this.frame(object, vrm); this._sync(); }
   removeModel() {
     if (!this.model) return;
     this.scene.remove(this.model); disposeObject(this.model); this.model = null; this.stop();

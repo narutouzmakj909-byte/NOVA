@@ -65,14 +65,14 @@
 #nova2Panel button,#nova2Panel select{background:#12233a;color:#dff4ff;border:1px solid #6fd3f533;border-radius:10px;padding:8px 12px;min-height:38px;font:inherit}
 #nova2Panel input[type=range]{flex:1;min-width:120px}
 #nova2Panel .note{color:#8fb3c4;font-size:12px}
-#coreStage .av-chip{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);z-index:3;max-width:90%;padding:7px 14px;border-radius:999px;font:12px/1.3 Inter,system-ui,sans-serif;color:#dff4ff;background:#0b1424d9;border:1px solid #6fd3f533;text-align:center;pointer-events:none}
+#coreStage .av-chip{position:absolute;left:50%;top:10px;transform:translateX(-50%);z-index:3;max-width:90%;padding:7px 14px;border-radius:999px;font:12px/1.3 Inter,system-ui,sans-serif;color:#dff4ff;background:#0b1424d9;border:1px solid #6fd3f533;text-align:center;pointer-events:none}
 #coreStage .av-chip.err{border-color:#ff698466;color:#ffc2cc}#coreStage .av-chip[hidden]{display:none}`;
     document.head.appendChild(st);
   }
 
   function buildUI() {
     const stage = $('#coreStage'); if (!stage) return null;
-    const canvas = document.createElement('canvas'); canvas.className = 'avatar3d'; canvas.id = 'avatar3d'; canvas.hidden = true;
+    const canvas = document.createElement('canvas'); canvas.className = 'avatar3d'; canvas.id = 'avatar3d'; canvas.hidden = true; canvas.style.pointerEvents = 'none'; canvas.style.touchAction = 'auto';
     canvas.setAttribute('aria-label', 'NOVA 3D avatar'); stage.appendChild(canvas);
     const chip = document.createElement('div'); chip.className = 'av-chip'; chip.id = 'avChip'; chip.hidden = true; chip.setAttribute('role', 'status'); stage.appendChild(chip);
     const d = document.createElement('details'); d.id = 'nova2Panel';
@@ -121,7 +121,7 @@
       $('#n2av').textContent = s.message + (s.model ? ` · ${s.model.name} (${s.model.kind.toUpperCase()}, lip sync: ${s.model.lipSync}${s.model.missing && s.model.missing.length ? '; no ' + s.model.missing.join('/') + ' expression' : ''}${s.model.stats ? '; ' + s.model.stats.triangles.toLocaleString() + ' triangles' : ''})${s.model.warnings && s.model.warnings.length ? ' ⚠ ' + s.model.warnings.join('; ') : ''}` : '');
       $('#n2rm').hidden = !(s.model && s.model.source === 'device');
       const chip = $('#avChip');
-      if (chip) { const show = s.phase === 'loading' || s.phase === 'no-model' || s.phase === 'fallback'; chip.hidden = !show; chip.classList.toggle('err', s.phase === 'fallback'); chip.textContent = s.phase === 'loading' ? s.message : s.phase === 'no-model' ? 'No 3D model installed yet — showing the orb' : s.message; }
+      if (chip) { const show = s.phase === 'loading' || s.phase === 'no-model' || s.phase === 'fallback'; chip.hidden = !show; chip.classList.toggle('err', s.phase === 'fallback'); chip.textContent = s.phase === 'loading' ? s.message : s.phase === 'no-model' ? 'No 3D model installed yet — showing the orb' : 'Fallback: 3D avatar unavailable — showing the NOVA orb'; }
       NOVA2.avatarLine = s.phase === 'ready' ? 'NOVA 2.0 · 3D avatar' : 'NOVA 2.0 · orb mode';
       render();
     };
