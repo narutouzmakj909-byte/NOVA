@@ -20,6 +20,8 @@ export class AvatarController {
     this.status = { phase: 'idle', message: 'No avatar model loaded. Using the NOVA orb.', model: null };
     this.listeners = new Set();
     this._offs = [];
+    this._gazeOff = [];
+    this._disposed = false;
   }
   // Pause rendering when the voice view is not on screen (chat/settings pages cover it).
   setActive(on) { this._active = !!on; if (this.renderer) this.renderer.setActive(on); }
@@ -44,7 +46,7 @@ export class AvatarController {
       if (d.type === 'step_error') this.sm.react('CONFUSED');
       if (d.type === 'greet') this.greet();
     });
-    // Touch/pointer input intentionally does NOT drive the avatar (no gaze-follow, no reactions).
+    // Gaze-follow is bound on the avatar canvas in _bindGaze() (called on load).
     this._offs.push(this.sm.subscribe(s => this._applyState(s)));
   }
   _applyState(s) {
@@ -54,6 +56,37 @@ export class AvatarController {
     this.stage.dataset.avatarState = s;
   }
   greet() { if (this.anim) { this.anim.greet(); this.sm.react('HAPPY', 2800); } }
+  // Map pointer/touch position over the avatar canvas to gaze direction so NOVA
+  // looks where you point. Gaze eases back to center when the pointer leaves.
+  // Re-binding is safe: any previous gaze listeners are removed first.
+  _bindGaze() {
+    this._unbindGaze();
+    const el = this.canvas; if (!el) return;
+    const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+    const rect = () => { try { return el.getBoundingClientRect(); } catch { return null; } };
+    const set = (x, y) => {
+      if (!this.anim || this.status.phase !== 'ready') return;
+      const r = rect(); if (!r || !r.width || !r.height) return;
+      const gx = clamp(((x - r.left) / r.width) * 2 - 1, -1, 1) * 0.8;
+      const gy = clamp(1 - ((y - r.top) / r.height) * 2, -1, 1) * 0.8;
+      this.anim.setGaze(gx, gy);
+    };
+    const reset = () => { if (this.anim) this.anim.setGaze(0, 0); };
+    const off = [];
+    const on = (type, fn, opts) => { el.addEventListener(type, fn, opts); off.push(() => el.removeEventListener(type, fn)); };
+    // No preventDefault here: we track gaze without blocking scroll or UI interaction.
+    on('pointermove', e => set(e.clientX, e.clientY), { passive: true });
+    on('pointerdown', e => set(e.clientX, e.clientY), { passive: true });
+    on('touchmove', e => { const t = e.touches && e.touches[0]; if (t) set(t.clientX, t.clientY); }, { passive: true });
+    on('pointerup', reset);
+    on('pointerleave', reset);
+    on('touchend', reset);
+    this._gazeOff = off;
+  }
+  // Remove all gaze listeners from the current canvas (called on reload/unload/dispose).
+  _unbindGaze() {
+    if (this._gazeOff) { this._gazeOff.forEach(f => f()); this._gazeOff = []; }
+  }
 
   async start() {
     this.bind();
@@ -71,6 +104,7 @@ export class AvatarController {
     this._status('loading', `Loading ${found.name}…`);
     // A canvas whose GL context was released cannot be reused: always render into a fresh one.
     const fresh = this.canvas.cloneNode(false); this.canvas.replaceWith(fresh); this.canvas = fresh; fresh.hidden = true;
+    this._bindGaze();
     let renderer;
     renderer = new AvatarRenderer({ canvas: this.canvas, container: this.layer || this.stage, getInsets: this.getInsets, quality: this.settings.quality,
       onContextLost: () => { if (this.renderer === renderer) this._fail(new Error('GPU context lost')); },
@@ -85,7 +119,8 @@ export class AvatarController {
     this._status('loading', 'DIAG: model parsed; preparing avatar');
     this.found = found; this.asset = asset;
     this.expr = new ExpressionController({ vrm: asset.vrm, morphMeshes: asset.morphMeshes });
-    this.anim = new AnimationController({ THREE, root: asset.scene, vrm: asset.vrm, animations: asset.animations, expressions: this.expr, reducedMotion: this._reduced() });
+    this.anim = new AnimationController({ THREE, root: asset.scene, vrm: asset.vrm, animations: asset.animations, expressions: this.expr, reducedMotion: this._reduced(),
+      armDown: this.settings.armDown, lowerArmsForGlb: this.settings.lowerArmsForGlb, elbow: this.settings.elbow });
     this.lip = new LipSyncController({ audioManager: this.am, expressions: this.expr });
     this.renderer.setModel(asset.scene, asset.vrm);
     this.renderer.addUpdater(dt => {
@@ -120,6 +155,7 @@ export class AvatarController {
     this._status('fallback', `Avatar unavailable (${(e && e.message || 'error').slice(0, 80)}). Using the NOVA orb.`);
   }
   unload(resetStatus) {
+    this._unbindGaze();
     if (this.anim) this.anim.dispose();
     const renderer = this.renderer;
     this.renderer = null;
@@ -128,5 +164,12 @@ export class AvatarController {
     this.anim = this.expr = this.lip = this.asset = this.found = null;
     if (resetStatus) this._status('idle', 'Avatar removed.');
   }
-  dispose() { this._offs.forEach(f => f()); this._offs = []; this.unload(false); this.sm.dispose(); }
+  dispose() {
+    if (this._disposed) return;
+    this._disposed = true;
+    this._unbindGaze();
+    this._offs.forEach(f => f()); this._offs = [];
+    this.unload(false);
+    this.sm.dispose();
+  }
 }

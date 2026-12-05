@@ -54,6 +54,7 @@ const chatLimit = rateLimit({ windowMs: 60000, max: 40 });
 const ttsLimit = rateLimit({ windowMs: 60000, max: 80 });
 const searchLimit = rateLimit({ windowMs: 60000, max: 30 });
 const testLimit = rateLimit({ windowMs: 60000, max: 8 });
+const realtimeLimit = rateLimit({ windowMs: 60000, max: 10 });
 
 const safeFail = (res, status, error) => res.status(status).json({ error });
 const bodyOf = req => (req.body && typeof req.body === "object" ? req.body : {});
@@ -235,6 +236,89 @@ app.post("/api/test", testLimit, async (req, res) => {
   const r = await router.test(p);
   if (!r.ok) return res.status(502).json({ error: `${p} ma shaqaynayo (${r.code}${r.status ? " " + r.status : ""}).`, provider: p, code: r.code });
   res.json({ success: true, provider: p, model: r.model, latencyMs: r.latencyMs });
+});
+
+// ---------- OPENAI REALTIME: EPHEMERAL CLIENT TOKEN ----------
+app.get("/api/realtime/token", realtimeLimit, async (req, res) => {
+  res.set("Cache-Control", "no-store, no-cache, must-revalidate");
+  res.set("Pragma", "no-cache");
+
+  if (!process.env.OPENAI_API_KEY) {
+    return safeFail(res, 503, "Realtime voice is not configured.");
+  }
+
+  const lang = req.query.lang === "so" ? "so" : "en";
+
+  const session = {
+    type: "realtime",
+    model: "gpt-realtime-2.1",
+    instructions: lang === "so"
+      ? "You are NOVA, a natural, helpful, expressive AI assistant. Speak Somali. Understand Somali and English, including mixed-language speech. Be concise, conversational, warm, and accurate. Never claim to be human."
+      : "You are NOVA, a natural, helpful, expressive AI assistant. Speak English. Understand English and Somali, including mixed-language speech. Be concise, conversational, warm, and accurate. Never claim to be human.",
+    audio: {
+      input: {
+        transcription: { model: "gpt-4o-mini-transcribe" },
+        turn_detection: {
+          type: "server_vad",
+          threshold: 0.5,
+          prefix_padding_ms: 300,
+          silence_duration_ms: 500,
+          create_response: true,
+          interrupt_response: true
+        }
+      },
+      output: { voice: "marin" }
+    }
+  };
+
+  try {
+    const upstream = await fetch(
+      "https://api.openai.com/v1/realtime/client_secrets",
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ session }),
+        signal: AbortSignal.timeout(20000)
+      }
+    );
+
+    let data;
+    try {
+      data = await upstream.json();
+    } catch {
+      log({ evt: "realtime_token_error", code: "invalid_upstream_response" });
+      return safeFail(res, 502, "Realtime token service returned an invalid response.");
+    }
+
+    if (!upstream.ok) {
+      log({ evt: "realtime_token_error", status: upstream.status });
+      return safeFail(res, 502, "Realtime token service failed.");
+    }
+
+    if (!data || typeof data.value !== "string" || !data.value) {
+      log({ evt: "realtime_token_error", code: "missing_ephemeral_token" });
+      return safeFail(res, 502, "Realtime token was not returned.");
+    }
+
+    return res.json({
+      value: data.value,
+      ...(data.expires_at != null ? { expires_at: data.expires_at } : {})
+    });
+  } catch (e) {
+    const timeout = e && e.name === "TimeoutError";
+    log({
+      evt: "realtime_token_error",
+      name: timeout ? "TimeoutError" : "UpstreamError"
+    });
+    return safeFail(
+      res,
+      timeout ? 504 : 502,
+      timeout ? "Realtime token request timed out." : "Realtime token service unavailable."
+    );
+  }
 });
 
 // ---------- FRONTEND: explicit allowlist (the old express.static(__dirname) exposed server.js and .env) ----------

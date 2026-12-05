@@ -2,7 +2,7 @@
 // Syntax-checks every JS file (CommonJS + ES modules) and every inline <script> in index.html.
 const fs = require("fs"), path = require("path"), { execFileSync } = require("child_process");
 const root = path.join(__dirname, "..");
-const walk = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? (["node_modules","vendor","www","android",".git"].includes(e.name) ? [] : walk(path.join(d, e.name))) : [path.join(d, e.name)]);
+const walk = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? (["node_modules","vendor","www","android",".git","phase1-backup","phase1-review"].includes(e.name) ? [] : walk(path.join(d, e.name))) : [path.join(d, e.name)]);
 let bad = 0;
 for (const f of walk(root).filter(f => /\.(js|mjs)$/.test(f))) {
   try { execFileSync(process.execPath, ["--check", f], { stdio: "pipe" }); } catch (e) { bad++; console.error("SYNTAX ERROR", path.relative(root, f), String(e.stderr).split("\n")[0]); }

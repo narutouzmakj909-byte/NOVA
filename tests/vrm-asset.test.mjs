@@ -38,10 +38,18 @@ test('ExpressionController knows this model\'s custom "Surprised" expression', a
   const src = fs.readFileSync(new URL('../src/avatar/ExpressionController.js', import.meta.url), 'utf8');
   assert.match(src, /'Surprised'/);
 });
-test('avatar code has NO touch/pointer handlers driving the avatar', () => {
-  for (const f of ['AvatarController', 'AnimationController', 'AvatarRenderer', 'AvatarState', 'ExpressionController', 'LipSyncController']) {
-    const src = fs.readFileSync(new URL(`../src/avatar/${f}.js`, import.meta.url), 'utf8');
-    assert.doesNotMatch(src, /pointerdown|pointermove|pointerup|touchstart|touchmove|\bclick\b|mousedown/i, f);
+test('avatar gaze-follow is wired on the canvas and gated to the ready phase', () => {
+  const src = fs.readFileSync(new URL('../src/avatar/AvatarController.js', import.meta.url), 'utf8');
+  // Gaze-follow exists: pointer/touch over the avatar canvas drives setGaze.
+  assert.match(src, /_bindGaze/);
+  assert.match(src, /pointermove|touchmove/i);
+  assert.match(src, /setGaze/);
+  // It is safe: it only acts when the avatar is ready, so it never fights the UI.
+  assert.match(src, /status\.phase !== 'ready'/);
+  // Other animation/render modules stay free of direct pointer handlers.
+  for (const f of ['AnimationController', 'AvatarRenderer', 'AvatarState', 'ExpressionController', 'LipSyncController']) {
+    const s = fs.readFileSync(new URL(`../src/avatar/${f}.js`, import.meta.url), 'utf8');
+    assert.doesNotMatch(s, /pointerdown|pointermove|pointerup|touchstart|touchmove|\bclick\b|mousedown/i, f);
   }
 });
 test('framing from REAL bone heights: head to upper chest, shoulders in, no waist (portrait + landscape)', () => {

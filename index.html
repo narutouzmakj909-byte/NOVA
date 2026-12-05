@@ -890,9 +890,32 @@ function listen(){if(!A.voice||A.rec||A.busy)return;
   if(err&&err!=='no-speech'&&err!=='aborted'){if(++A.retry>3){stopVoice();return fail(new Error('Speech recognition failed: '+err))}}else A.retry=0;
   if(text)turn(text);else if(A.voice&&!A.busy)setTimeout(listen,300)};
  try{r.start()}catch{A.rec=null}}
-function startVoice(){A.voice=true;A.retry=0;micUI();listen()}
-function stopVoice(){A.voice=false;A.gen++;A.busy=false;if(A.rec){try{A.rec.abort()}catch{}}stopSpeech();setState('idle');micUI()}
-function interrupt(){A.gen++;stopSpeech();A.busy=false;if(state==='speaking')setState(A.voice?'listening':'idle');micUI()}
+async function startVoice(){
+ A.retry=0;
+ if(window.NOVA2&&NOVA2.realtime){
+  A.voice=true;micUI();
+  try{await NOVA2.realtime.start()}
+  catch(e){A.voice=false;setState('error');micUI()}
+  return
+ }
+ A.voice=true;micUI();listen()
+}
+function stopVoice(){
+ A.voice=false;A.gen++;A.busy=false;
+ if(A.rec){try{A.rec.abort()}catch{}}
+ if(window.NOVA2&&NOVA2.realtime)NOVA2.realtime.stop('user');
+ stopSpeech();setState('idle');micUI()
+}
+function interrupt(){
+ if(window.NOVA2&&NOVA2.realtime&&NOVA2.realtime.active){
+  NOVA2.realtime.interrupt();
+  if(state==='speaking')setState('listening');
+  micUI();return
+ }
+ A.gen++;stopSpeech();A.busy=false;
+ if(state==='speaking')setState(A.voice?'listening':'idle');
+ micUI()
+}
 // --- speaking (ElevenLabs / Somali TextReadTTS via backend only) ---
 function stopSpeech(){if(window.NOVA2&&NOVA2.voice)NOVA2.voice.stop();if(A.abort)A.abort.abort();if(A.audio){A.audio.pause();A.audio=null}}
 async function speakAll(text,g){if(!cfg.vol)return;const parts=text.match(/[^.!?\n]+[.!?]*\s*/g)||[text],ch=[];let c='';
@@ -1168,6 +1191,9 @@ draw=function(){
 window.NOVA_BRIDGE={
  apiBase:()=>API_BASE,getCfg:()=>cfg,saveCfg:()=>sv('cfg',cfg),lang:()=>cfg.lang,t:k=>t(k),
  setState:s=>setState(s),messages:n=>msgs.slice(-n).map(({role,content})=>({role,content})),
+ appendMessage:(role,content)=>add(role,content),
+ setTranscript:text=>{const el=$('#tr');if(el)el.textContent=text},
+ voiceStopped:()=>{A.voice=false;A.busy=false;setState('idle');micUI()},
  llm:(h,x)=>llm(h,x),search:q=>webSearch(q),needsSearch:x=>needsSearch(x),toast:m=>toast(m),stopSpeech:()=>interrupt(),
  refresh:()=>{if(window.PG&&R[window.PG])render(window.PG)},
  mem:{list:()=>mem,add:t=>{mem.push({id:Date.now(),t});sv('mem',mem)},remove:id=>{mem=mem.filter(m=>m.id!==id);sv('mem',mem)}},

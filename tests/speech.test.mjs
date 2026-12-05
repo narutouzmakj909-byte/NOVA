@@ -11,9 +11,11 @@ assert.ok(a > 0 && b > a);
 const src = html.slice(a, b);
 
 // the REAL listen()/listenV2()/startVoice()/stopVoice()/interrupt() from index.html, with the real wrapper and fake engines
-function app(speech) {
-  const log = []; const ctx = {
-    window: { NOVA2: { speech } }, NOVA2: { speech }, A: { voice: false, rec: null, busy: false, gen: 0, retry: 0, heard: null }, cfg: { lang: 'en' },
+function app(speech, realtime = null) {
+  const log = [];
+  const nova2 = { speech, ...(realtime ? { realtime } : {}) };
+  const ctx = {
+    window: { NOVA2: nova2 }, NOVA2: nova2, A: { voice: false, rec: null, busy: false, gen: 0, retry: 0, heard: null }, cfg: { lang: 'en' },
     state: 'idle', SR: function () {}, $: () => ({ textContent: '', classList: { toggle() {} } }),
     t: k => k, setState: s => { ctx.state = s; log.push(['state', s]); }, micUI() {}, stopSpeech: () => log.push(['stopSpeech']),
     turn: x => log.push(['turn', x]), fail: e => log.push(['fail', e.message]), setTimeout: f => { log.push(['relisten']); }
@@ -91,4 +93,83 @@ test('engine choice: native plugin wins in the APK, web speech in browsers', () 
   assert.equal(new NovaSpeechRecognition({ Impl: FakeWeb, Native: fakePlugin() }).engine, 'native');
   assert.equal(new NovaSpeechRecognition({ Impl: FakeWeb, Native: null }).engine, 'web');
   assert.equal(new NovaSpeechRecognition({ Impl: null, Native: null }).supported, false);
+});
+
+
+test('Realtime frontend: mic starts the integrated session', async () => {
+  const calls = [];
+  const realtime = {
+    active: false,
+    async start() { calls.push('start'); this.active = true; },
+    stop(reason) { calls.push(['stop', reason]); this.active = false; },
+    interrupt() { calls.push('interrupt'); }
+  };
+  const { ctx } = app(new NovaSpeechRecognition({ Impl: FakeWeb, Native: null }), realtime);
+
+  await vm.runInContext('startVoice()', ctx);
+
+  assert.deepEqual(calls, ['start']);
+  assert.equal(ctx.A.voice, true);
+  assert.equal(ctx.state, 'idle');
+});
+
+test('Realtime frontend: stopVoice stops the session and resets voice state', () => {
+  const calls = [];
+  const realtime = {
+    active: true,
+    start() {},
+    stop(reason) { calls.push(['stop', reason]); this.active = false; },
+    interrupt() {}
+  };
+  const { ctx, log } = app(new NovaSpeechRecognition({ Impl: FakeWeb, Native: null }), realtime);
+  ctx.A.voice = true;
+
+  vm.runInContext('stopVoice()', ctx);
+
+  assert.deepEqual(calls, [['stop', 'user']]);
+  assert.equal(ctx.A.voice, false);
+  assert.equal(ctx.state, 'idle');
+  assert.ok(log.some(item => item[0] === 'stopSpeech'));
+});
+
+test('Realtime frontend: interrupt uses Realtime barge-in when session is active', () => {
+  const calls = [];
+  const realtime = {
+    active: true,
+    start() {},
+    stop() {},
+    interrupt() { calls.push('interrupt'); }
+  };
+  const { ctx } = app(new NovaSpeechRecognition({ Impl: FakeWeb, Native: null }), realtime);
+  ctx.state = 'speaking';
+
+  vm.runInContext('interrupt()', ctx);
+
+  assert.deepEqual(calls, ['interrupt']);
+  assert.equal(ctx.state, 'listening');
+});
+
+test('Realtime frontend: startup failure preserves error state and turns voice off', async () => {
+  const realtime = {
+    active: false,
+    async start() { throw new Error('Realtime unavailable'); },
+    stop() {},
+    interrupt() {}
+  };
+  const { ctx } = app(new NovaSpeechRecognition({ Impl: FakeWeb, Native: null }), realtime);
+
+  await vm.runInContext('startVoice()', ctx);
+
+  assert.equal(ctx.A.voice, false);
+  assert.equal(ctx.state, 'error');
+});
+
+test('Realtime frontend: legacy voice remains available when Realtime is absent', () => {
+  const { ctx } = app(new NovaSpeechRecognition({ Impl: FakeWeb, Native: null }));
+
+  vm.runInContext('startVoice()', ctx);
+
+  assert.equal(ctx.A.voice, true);
+  assert.equal(ctx.state, 'listening');
+  assert.ok(FakeWeb.last);
 });

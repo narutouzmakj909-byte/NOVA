@@ -48,8 +48,8 @@
 #avatarLayer .avatar3d[hidden]{display:none}
 #avatarLayer::after{content:'';position:absolute;left:0;top:0;right:0;bottom:0;background:linear-gradient(to bottom,#050a1400 var(--fade-a,72%),#050a14 var(--fade-b,84%));pointer-events:none}
 #avatarLayer::before{content:'';position:absolute;left:0;right:0;top:0;height:16%;background:linear-gradient(to bottom,#050a14c0,#050a1400);z-index:1;pointer-events:none}
-body.avatar-live.nova-voice-view #avatarLayer{visibility:visible}
-body.avatar-live.nova-voice-view header,body.avatar-live.nova-voice-view main{position:relative;z-index:2;background:transparent}
+body.avatar-live #avatarLayer{visibility:visible}
+body.avatar-live header,body.avatar-live main{position:relative;z-index:2;background:transparent}
 body.avatar-live #coreStage #orb,body.avatar-live #coreStage .core-center{display:none}
 body.avatar-live #coreStage{background:transparent;pointer-events:none;min-height:0}
 @media (max-height:480px){#coreStage{min-height:96px}body.avatar-live #coreStage{min-height:0}}
@@ -172,6 +172,53 @@ body.avatar-live #coreStage{background:transparent;pointer-events:none;min-heigh
       NOVA2.agent = new AgentCore({ bridge });
     } catch (e) { console.warn('[NOVA2] core modules failed, staying in 1.x mode', e); return; }
 
+
+    // Realtime is optional; legacy voice remains available if import fails.
+    let RealtimeVoiceSession = null;
+    try {
+      ({ RealtimeVoiceSession } = await import('/src/voice/RealtimeVoiceSession.mjs'));
+    } catch (e) {
+      console.warn('[NOVA2] Realtime unavailable; keeping legacy voice', e);
+    }
+
+    if (RealtimeVoiceSession) {
+      let assistantDraft = '';
+      NOVA2.realtime = new RealtimeVoiceSession({
+        apiBase: bridge.apiBase(),
+        lang: () => bridge.lang(),
+        onStatus: status => {
+          if (status === 'connecting') bridge.setState('thinking');
+          else if (status === 'listening') bridge.setState('listening');
+          else if (status === 'thinking') bridge.setState('thinking');
+          else if (status === 'speaking') bridge.setState('speaking');
+          else if (status === 'tap-to-enable-audio') {
+            bridge.toast('Tap the page once to enable audio playback.');
+          } else if (status === 'idle' || status === 'stopped-background') {
+            assistantDraft = '';
+            bridge.voiceStopped();
+          } else if (status === 'error') {
+            bridge.setState('error');
+          }
+        },
+        onTranscript: (kind, value) => {
+          if (kind === 'user') {
+            assistantDraft = '';
+            bridge.appendMessage('user', value);
+          } else if (kind === 'assistant-delta') {
+            assistantDraft += value;
+            bridge.setTranscript('NOVA: ' + assistantDraft);
+          } else if (kind === 'assistant') {
+            assistantDraft = '';
+            bridge.appendMessage('assistant', value);
+          }
+        },
+        onError: error => {
+          bridge.setState('error');
+          bridge.toast(error?.message || 'Realtime voice connection failed.');
+        }
+      });
+    }
+
     css();
     const ui = buildUI(); if (!ui) return;
     let AvatarController;
@@ -185,9 +232,9 @@ body.avatar-live #coreStage{background:transparent;pointer-events:none;min-heigh
     };
     NOVA2.avatarCtl = new AvatarController({ stage: ui.stage, canvas: ui.canvas, layer: ui.layer, getInsets: NOVA2.measureInsets, audioManager: NOVA2.audio });
     { const vv = document.getElementById('v-voice');
-      const sync = () => { const on = !!(vv && vv.classList.contains('on')); document.body.classList.toggle('nova-voice-view', on); NOVA2.avatarCtl.setActive(on); };
+      const sync = () => { const on = !!(vv && vv.classList.contains('on')); document.body.classList.toggle('nova-voice-view', on); };
       if (vv) new MutationObserver(sync).observe(vv, { attributes: true, attributeFilter: ['class'] });
-      sync(); }
+      sync(); NOVA2.avatarCtl.setActive(true); }
     wirePanel(ui);
     NOVA2.ready = true;
 
