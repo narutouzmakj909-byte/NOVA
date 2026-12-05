@@ -15,7 +15,7 @@ test('every npm script the workflow calls exists', () => {
 test('workflow vendors Three.js strictly, verifies APK contents and requests the microphone permission', () => {
   assert.match(wf, /vendor -- --strict/); assert.match(wf, /MISSING in APK/); assert.match(wf, /RECORD_AUDIO/); assert.match(wf, /three\.module\.min\.js/);
 });
-test('Node 20 / Java 21 (Capacitor 7 requires JDK 21)', () => { assert.match(wf, /node-version: 20/); assert.match(wf, /java-version: 21/); });
+test('Node 22 / Java 21 (Capacitor 7 requires JDK 21)', () => { assert.match(wf, /node-version: 22/); assert.match(wf, /java-version: 21/); });
 test('native plugins needed by the app are real dependencies', () => {
   for (const d of ['@capacitor/core', '@capacitor/android', '@capacitor-community/speech-recognition', '@capacitor/local-notifications', 'three', '@pixiv/three-vrm', 'express']) assert.ok(pkg.dependencies[d], d);
 });
