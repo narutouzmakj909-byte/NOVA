@@ -232,7 +232,7 @@ body.avatar-live #coreStage{background:transparent;pointer-events:none;min-heigh
       NOVA2.geminiLive = new GeminiLiveVoiceSession({
         apiBase: bridge.apiBase(),
         lang: () => bridge.lang(),
-        audioManager: audio,
+        audioManager: NOVA2.audio,
         onStatus: status => {
           if (status === 'connecting') bridge.setState('thinking');
           else if (status === 'listening') bridge.setState('listening');
