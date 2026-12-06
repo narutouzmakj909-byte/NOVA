@@ -112,6 +112,20 @@ try {
     const s = await page.evaluate(() => ({ phase: NOVA2.avatarCtl.status.phase, msg: NOVA2.avatarCtl.status.message, model: NOVA2.avatarCtl.status.model }));
     check(`${m.label}: loads and avatar replaces the orb`, s.phase === 'ready', s.phase === 'ready' ? `(${s.model.kind}, ${s.model.stats.triangles} triangles, caps: ${JSON.stringify(s.model.expressions)})` : s.msg);
     if (s.phase !== 'ready') continue;
+    // Allow IntersectionObserver to activate the visible canvas before checking the renderer.
+    await page.waitForFunction(() => {
+      const ar = NOVA2.avatarCtl && NOVA2.avatarCtl.renderer;
+      const gl = ar && ar.renderer;
+      return !!(
+        ar &&
+        ar.running &&
+        gl &&
+        gl.info &&
+        gl.info.render &&
+        gl.info.render.frame > 0
+      );
+    }, null, { timeout: 5000 }).catch(() => {});
+
     const frameState = await page.evaluate(() => {
       const ar = NOVA2.avatarCtl.renderer;
       const gl = ar && ar.renderer;
