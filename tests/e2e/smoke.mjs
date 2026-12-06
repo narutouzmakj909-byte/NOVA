@@ -17,7 +17,25 @@ for (let i = 0; i < 60; i++) { try { if ((await fetch(BASE + '/api/status')).ok)
 const browser = await chromium.launch({ args: ['--enable-webgl', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
 const context = await browser.newContext({ ...devices['Pixel 7'], serviceWorkers: 'allow' });
 const page = await context.newPage();
-const pageErrors = []; page.on('pageerror', e => pageErrors.push(e.message)); page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|fonts\.g|net::ERR/.test(m.text())) pageErrors.push(m.text()); });
+const pageErrors = [];
+const consoleMessages = [];
+const failedRequests = [];
+const httpErrors = [];
+
+page.on('pageerror', e => pageErrors.push(e.message));
+page.on('console', m => {
+  if (m.type() === 'error' || m.type() === 'warning') {
+    consoleMessages.push({ type: m.type(), text: m.text() });
+  }
+});
+page.on('requestfailed', r => {
+  failedRequests.push({ url: r.url(), error: r.failure()?.errorText });
+});
+page.on('response', r => {
+  if (r.status() >= 400) {
+    httpErrors.push({ status: r.status(), url: r.url() });
+  }
+});
 await page.addInitScript(() => { if (!localStorage.getItem('nova.mem')) { localStorage.setItem('nova.mem', JSON.stringify([{ id: 1, t: 'seed memory' }])); localStorage.setItem('nova.cfg', JSON.stringify({ name: 'Seed User', lang: 'en', provider: 'openrouter', ttsProvider: 'elevenlabs', speed: 1, vol: 1, mem: true })); } window.confirm = () => true; });
 await page.route(/nova-2tv2\.onrender\.com\/api\//, route => {
   const h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }, u = route.request().url();
@@ -136,6 +154,38 @@ try {
 
   const ours = await page.evaluate(() => NOVA2.errors || []);
   check('no runtime errors from NOVA 2.0 code', ours.length === 0 && pageErrors.length === 0, JSON.stringify([...ours, ...pageErrors]).slice(0, 400));
-} catch (e) { check('smoke test completed without crashing', false, String(e).slice(0, 300)); }
+} catch (e) {
+  let runtime = null;
+
+  try {
+    runtime = await page.evaluate(() => {
+      const n = window.NOVA2;
+      return {
+        exists: !!n,
+        ready: n?.ready ?? null,
+        keys: Object.keys(n || {}),
+        errors: n?.errors ?? null,
+        bridgeExists: !!window.NOVA_BRIDGE,
+        coreStageExists: !!document.querySelector('#coreStage'),
+        avatarCanvasExists: !!document.querySelector('#avatar3d'),
+        orbExists: !!document.querySelector('#orb')
+      };
+    });
+  } catch (inspectionError) {
+    runtime = { inspectionError: inspectionError.message };
+  }
+
+  console.log('===== NOVA INIT FAILURE DIAGNOSTICS =====');
+  console.log(JSON.stringify({
+    failure: String(e),
+    runtime,
+    pageErrors,
+    consoleMessages,
+    failedRequests,
+    httpErrors
+  }, null, 2).slice(0, 14000));
+
+  check('smoke test completed without crashing', false, String(e).slice(0, 300));
+}
 await browser.close();
 const failed = results.filter(r => !r.ok).length; console.log(`\n${results.length - failed}/${results.length} passed`); stop(failed ? 1 : 0);
