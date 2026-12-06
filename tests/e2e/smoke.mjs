@@ -139,13 +139,54 @@ try {
       frameState.running && frameState.hasWebGLRenderer && Number.isFinite(frameState.frame),
       JSON.stringify(frameState));
     if (!frameState.running || !frameState.hasWebGLRenderer || !Number.isFinite(frameState.frame)) continue;
-    const f0 = frameState.frame;
-    await page.waitForTimeout(1200);
-    const f1 = await page.evaluate(() => {
-      const gl = NOVA2.avatarCtl.renderer?.renderer;
-      return gl?.info?.render?.frame ?? -1;
+    const frameDiagnostic = await page.evaluate(async () => {
+      const ar = NOVA2.avatarCtl?.renderer;
+      const gl = ar?.renderer;
+      const originalRAF = window.requestAnimationFrame;
+      let rafCallbacks = 0;
+
+      window.requestAnimationFrame = function(callback) {
+        return originalRAF.call(window, timestamp => {
+          rafCallbacks++;
+          callback(timestamp);
+        });
+      };
+
+      const started = performance.now();
+      const f0 = gl?.info?.render?.frame ?? -1;
+
+      try {
+        await new Promise(resolve => setTimeout(resolve, 1200));
+      } finally {
+        window.requestAnimationFrame = originalRAF;
+      }
+
+      const elapsedMs = performance.now() - started;
+      const f1 = gl?.info?.render?.frame ?? -1;
+
+      return {
+        elapsedMs: Math.round(elapsedMs),
+        rafCallbacks,
+        frameStart: f0,
+        frameEnd: f1,
+        frameDelta: f1 - f0,
+        quality: ar?.qualityName ?? null,
+        averageFrameMs: ar?.perf?.avgMs ?? null,
+        performanceSamples: ar?.perf?.samples?.length ?? null,
+        rendererRunning: !!ar?.running,
+        rendererVisible: ar?.visible ?? null,
+        rendererActive: ar?.active ?? null,
+        rendererErrors: ar?.errors ?? null,
+        documentVisibility: document.visibilityState,
+        documentHasFocus: document.hasFocus()
+      };
     });
-    check(`${m.label}: render loop is running`, f1 - f0 > 5, `(${f1 - f0} frames/1.2s)`);
+
+    check(
+      `${m.label}: render loop is running`,
+      frameDiagnostic.frameDelta > 5,
+      JSON.stringify(frameDiagnostic)
+    );
     check(`${m.label}: canvas has painted pixels`, await page.evaluate(() => { const c = document.querySelector('#avatar3d'); return c.width > 0 && !c.hidden; }));
     await page.evaluate(() => dispatchEvent(new CustomEvent('nova:state', { detail: { state: 'speaking' } })));
     check(`${m.label}: SPEAKING state reaches the avatar`, await page.evaluate(() => NOVA2.avatarCtl.sm.state === 'SPEAKING'));
