@@ -108,7 +108,7 @@ export class GeminiLiveVoiceSession {
   async _waitForSetup(generation) {
     return new Promise((resolve, reject) => {
       const ws = this.ws;
-      const timer = setTimeout(() => reject(new Error('Gemini Live setup timed out.')), 15000);
+      const timer = setTimeout(() => reject(new Error('Gemini Live setup timed out. The relay did not return setupComplete or an upstream error.')), 18000);
       const cleanup = () => {
         clearTimeout(timer);
         ws.removeEventListener('message', onMessage);
@@ -120,7 +120,13 @@ export class GeminiLiveVoiceSession {
         if (message.setupComplete) { cleanup(); resolve(); }
         else if (message.error) {
           cleanup();
-          reject(new Error(message.error.message || 'Gemini Live setup failed.'));
+          const detail = typeof message.error.message === 'string'
+            ? message.error.message.slice(0, 500)
+            : 'Gemini Live setup failed.';
+          const code = typeof message.error.code === 'string'
+            ? message.error.code.slice(0, 80)
+            : '';
+          reject(new Error(code ? `${detail} [${code}]` : detail));
         }
       };
       const onClose = () => { cleanup(); reject(new Error('Gemini Live closed before setup completed.')); };

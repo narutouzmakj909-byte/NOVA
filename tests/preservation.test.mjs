@@ -20,7 +20,7 @@ test('server no longer serves its own source or .env (static allowlist)', () => 
 
 test('all six providers and their default models are still configured', () => {
   const p = fs.readFileSync(new URL('../lib/providers.js', import.meta.url), 'utf8');
-  for (const m of ['openrouter/free', 'gpt-4o-mini', 'claude-3-5-haiku-latest', 'gemini-2.0-flash', 'deepseek-chat', 'openai/gpt-oss-120b']) assert.ok(p.includes(m), m);
+  for (const m of ['openrouter/free', 'gpt-4o-mini', 'claude-3-5-haiku-latest', 'gemini-3.8-flash', 'deepseek-chat', 'openai/gpt-oss-120b']) assert.ok(p.includes(m), m);
 });
 
 test('no function from the original NOVA 1.x index.html was removed (fixture snapshot, works without git)', () => {

@@ -80,7 +80,28 @@ export class RealtimeVoiceSession {
         body: this.pc.localDescription.sdp
       });
       const answerSdp = await answerResponse.text();
-      if (!answerResponse.ok) throw new Error(`Realtime WebRTC connection failed (${answerResponse.status}).`);
+      if (!answerResponse.ok) {
+        let detail = null;
+        try { detail = JSON.parse(answerSdp); } catch {}
+        const upstreamError = detail?.error || {};
+        const parts = [];
+        if (typeof upstreamError.message === 'string') {
+          parts.push(upstreamError.message.slice(0, 400));
+        }
+        if (typeof upstreamError.code === 'string') {
+          parts.push(`code: ${upstreamError.code.slice(0, 80)}`);
+        }
+        const retryAfter = answerResponse.headers?.get?.('retry-after');
+        if (retryAfter) parts.push(`Retry-After: ${String(retryAfter).slice(0, 40)}s`);
+        const requestId = answerResponse.headers?.get?.('x-request-id');
+        if (requestId) parts.push(`request ID: ${String(requestId).slice(0, 80)}`);
+        const explanation = parts.length
+          ? parts.join(' | ')
+          : 'OpenAI returned no additional error details.';
+        throw new Error(
+          `Realtime WebRTC connection failed (${answerResponse.status}): ${explanation}`
+        );
+      }
       await this.pc.setRemoteDescription({ type: 'answer', sdp: answerSdp });
       await this._waitForDataChannel();
       if (!current()) throw new Error('Realtime session was stopped during startup.');
