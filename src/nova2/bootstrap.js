@@ -219,6 +219,68 @@ body.avatar-live #coreStage{background:transparent;pointer-events:none;min-heigh
       });
     }
 
+    // Gemini Live is the preferred Realtime provider when the backend reports it configured.
+    let GeminiLiveVoiceSession = null;
+    try {
+      ({ GeminiLiveVoiceSession } = await import('/src/voice/GeminiLiveVoiceSession.mjs'));
+    } catch (e) {
+      console.warn('[NOVA2] Gemini Live unavailable; retaining existing Realtime voice', e);
+    }
+
+    if (GeminiLiveVoiceSession) {
+      let assistantDraft = '';
+      NOVA2.geminiLive = new GeminiLiveVoiceSession({
+        apiBase: bridge.apiBase(),
+        lang: () => bridge.lang(),
+        audioManager: audio,
+        onStatus: status => {
+          if (status === 'connecting') bridge.setState('thinking');
+          else if (status === 'listening') bridge.setState('listening');
+          else if (status === 'thinking') bridge.setState('thinking');
+          else if (status === 'speaking') bridge.setState('speaking');
+          else if (status === 'stopped-background' || status === 'idle') {
+            assistantDraft = '';
+            bridge.voiceStopped();
+          } else if (status === 'error') bridge.setState('error');
+        },
+        onTranscript: (kind, value) => {
+          if (kind === 'user') {
+            assistantDraft = '';
+            bridge.appendMessage('user', value);
+          } else if (kind === 'assistant-delta') {
+            assistantDraft += value;
+            bridge.setTranscript('NOVA: ' + assistantDraft);
+          } else if (kind === 'assistant') {
+            assistantDraft = '';
+            bridge.appendMessage('assistant', value);
+          }
+        },
+        onError: error => {
+          bridge.setState('error');
+          bridge.toast(error?.message || 'Gemini Live voice connection failed.');
+        },
+        onRuntimeError: error => {
+          try { window.dispatchEvent(new CustomEvent('nova:gemini-runtime-error', { detail: { message: error?.message || 'Gemini Live connection lost.' } })); } catch {}
+        }
+      });
+    }
+
+    // Wait for backend capability flags before selecting a realtime provider.
+    // The endpoint exposes booleans only; credentials remain backend-only.
+    NOVA2.realtimeProvider = 'checking';
+    NOVA2.realtimeProviderReady = fetch(`${bridge.apiBase()}/api/status`, { cache: 'no-store' })
+      .then(response => response.ok ? response.json() : null)
+      .then(status => {
+        const hasGemini = !!(status?.realtimeProviders?.gemini && GeminiLiveVoiceSession && NOVA2.geminiLive);
+        const hasOpenAI = !!(NOVA2.realtime && (status?.realtimeProviders?.openai || !status?.realtimeProviders));
+        NOVA2.realtimeProvider = hasGemini ? 'gemini' : hasOpenAI ? 'openai' : 'legacy';
+        return NOVA2.realtimeProvider;
+      })
+      .catch(() => {
+        NOVA2.realtimeProvider = NOVA2.realtime ? 'openai' : 'legacy';
+        return NOVA2.realtimeProvider;
+      });
+
     css();
     const ui = buildUI(); if (!ui) return;
     let AvatarController;

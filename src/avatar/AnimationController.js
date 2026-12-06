@@ -25,11 +25,12 @@ const BONE_ALIASES = {
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 export class AnimationController {
-  constructor({ THREE, root, vrm = null, animations = [], expressions, reducedMotion = false,
+  constructor({ THREE, root, vrm = null, camera = null, animations = [], expressions, reducedMotion = false,
                 armDown = AvatarConfig.armDown,
                 lowerArmsForGlb = AvatarConfig.lowerArmsForGlb,
                 elbow = 0.14 }) {
-    this.THREE = THREE; this.root = root; this.vrm = vrm; this.expr = expressions;
+    this.THREE = THREE; this.root = root; this.vrm = vrm; this.camera = camera; this.expr = expressions;
+    this._lookWorld = camera && THREE.Vector3 ? new THREE.Vector3() : null;
     this.reduced = reducedMotion;
     this.armDown = armDown; this.lowerArmsForGlb = lowerArmsForGlb; this.elbow = elbow;
     this.t = 0;
@@ -70,6 +71,16 @@ export class AnimationController {
     if (typeof cfg.lowerArmsForGlb === 'boolean') this.lowerArmsForGlb = cfg.lowerArmsForGlb;
     if (typeof cfg.elbow === 'number') this.elbow = cfg.elbow;
   }
+  _syncLookTarget() {
+    if (!this.lookTarget || !this.camera || !this._lookWorld || !this.camera.getWorldPosition) return;
+    // VRM lookAt uses a target in avatar-local coordinates. Track the actual
+    // render camera so the eye direction stays centered on the viewer even
+    // while the head has small idle/emotion movements.
+    this.root.updateWorldMatrix && this.root.updateWorldMatrix(true, false);
+    this.camera.getWorldPosition(this._lookWorld);
+    if (this.root.worldToLocal) this.root.worldToLocal(this._lookWorld);
+    this.lookTarget.position.copy(this._lookWorld);
+  }
   _offset(name, x, y, z) {
     const b = this.bones[name]; if (!b) return;
     this._q.setFromEuler(this._e.set(x, y, z));
@@ -92,7 +103,9 @@ export class AnimationController {
     this.gazeSmooth.x += (0 - this.gazeSmooth.x) * ks;
     this.gazeSmooth.y += (0 - this.gazeSmooth.y) * ks;
 
-    if (this.lookTarget) {
+    if (this.lookTarget && this.camera) {
+      this._syncLookTarget();
+    } else if (this.lookTarget) {
       this.lookTarget.position.set(0, 1.4, 2);
     } else {
       this._offset('leftEye', 0, 0, 0);

@@ -17,17 +17,21 @@
   "keywords": [],
   "type": "commonjs",
   "dependencies": {
+    "@capacitor-community/speech-recognition": "^7.0.0",
+    "@capacitor/android": "^7.0.0",
+    "@capacitor/core": "^7.0.0",
+    "@capacitor/local-notifications": "^7.0.0",
+    "@pixiv/three-vrm": "^3.3.3",
     "cors": "^2.8.6",
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
-    "@capacitor/core": "^7.0.0",
-    "@capacitor/android": "^7.0.0",
     "three": "0.172.0",
-    "@pixiv/three-vrm": "^3.3.3",
-    "@capacitor/local-notifications": "^7.0.0",
-    "@capacitor-community/speech-recognition": "^7.0.0"
+    "ws": "^8.23.1"
   },
   "devDependencies": {
     "@capacitor/cli": "^7.0.0"
+  },
+  "overrides": {
+    "tar": "8.1.3"
   }
 }

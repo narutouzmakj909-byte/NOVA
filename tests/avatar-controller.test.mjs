@@ -26,74 +26,57 @@ function makeCtl(canvas) {
   return new AvatarController({ stage: fakeStage(), canvas, events: new EventTarget() });
 }
 
-test('gaze listeners are bound once and fully removed on dispose', () => {
+test('avatar gaze is not steered by pointer or touch movement', () => {
   const canvas = fakeCanvas();
   const ctl = makeCtl(canvas);
+  const gaze = [];
+  ctl.anim = { setGaze(x, y) { gaze.push([x, y]); }, dispose() {} };
   ctl._bindGaze();
-  assert.equal(canvas._count('pointermove'), 1);
-  assert.equal(canvas._count('touchmove'), 1);
-  assert.equal(canvas._count('pointerup'), 1);
-  assert.equal(canvas._count('touchend'), 1);
-  ctl.dispose();
+  assert.deepEqual(gaze, [[0, 0]]);
   assert.equal(canvas._count('pointermove'), 0);
   assert.equal(canvas._count('touchmove'), 0);
-  assert.equal(canvas._count('pointerup'), 0);
-  assert.equal(canvas._count('touchend'), 0);
+  canvas._fire('pointermove', { clientX: 95, clientY: 5 });
+  canvas._fire('touchmove', { touches: [{ clientX: 5, clientY: 95 }] });
+  assert.deepEqual(gaze, [[0, 0]], 'pointer/touch movement must not rotate the eyeballs');
+  ctl.dispose();
 });
 
 test('dispose() is idempotent (safe to call more than once)', () => {
   const canvas = fakeCanvas();
   const ctl = makeCtl(canvas);
-  ctl._bindGaze();
   ctl.dispose();
   assert.doesNotThrow(() => ctl.dispose());
-  assert.equal(canvas._count('pointermove'), 0);
 });
 
-test('repeated _bindGaze() does not duplicate listeners', () => {
-  const canvas = fakeCanvas();
-  const ctl = makeCtl(canvas);
-  ctl._bindGaze();
-  ctl._bindGaze();
-  ctl._bindGaze();
-  assert.equal(canvas._count('pointermove'), 1);
-  assert.equal(canvas._count('touchmove'), 1);
-});
 
-test('reload removes listeners from the old canvas and binds the new one once', () => {
-  const oldCanvas = fakeCanvas();
-  const ctl = makeCtl(oldCanvas);
-  ctl._bindGaze();
-  ctl.unload(false); // simulate loadFrom's unload before canvas replacement
-  const newCanvas = fakeCanvas();
-  ctl.canvas = newCanvas;
-  ctl._bindGaze();
-  assert.equal(oldCanvas._count('pointermove'), 0);
-  assert.equal(oldCanvas._count('touchmove'), 0);
-  assert.equal(newCanvas._count('pointermove'), 1);
-  assert.equal(newCanvas._count('touchmove'), 1);
-});
-
-test('touchmove does NOT call preventDefault (preserves scroll/UI)', () => {
-  const canvas = fakeCanvas();
-  const ctl = makeCtl(canvas);
-  ctl._bindGaze();
-  let prevented = false;
-  canvas._fire('touchmove', { touches: [{ clientX: 50, clientY: 50 }], preventDefault: () => { prevented = true; } });
-  assert.equal(prevented, false);
-});
-
-test('touchmove drives gaze when the avatar is ready', () => {
-  const canvas = fakeCanvas();
-  const ctl = makeCtl(canvas);
-  let gaze = null;
-  ctl.anim = { setGaze(x, y) { gaze = [x, y]; } };
-  ctl.status.phase = 'ready';
-  ctl._bindGaze();
-  canvas._fire('touchmove', { touches: [{ clientX: 75, clientY: 25 }], preventDefault: () => {} });
-  assert.ok(gaze, 'gaze should be set on touch');
-  assert.ok(Math.abs(gaze[0] - 0.4) < 1e-6, `gx=${gaze[0]}`);
-  assert.ok(Math.abs(gaze[1] - 0.4) < 1e-6, `gy=${gaze[1]}`);
+test('VRM eye target follows the render camera, not pointer position', () => {
+  class Vector3 {
+    constructor(x = 0, y = 0, z = 0) { this.set(x, y, z); }
+    set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; }
+    copy(v) { return this.set(v.x, v.y, v.z); }
+  }
+  class Quaternion { clone() { return new Quaternion(); } }
+  class Euler { set() { return this; } }
+  class Object3D { constructor() { this.position = new Vector3(); } }
+  const root = {
+    added: null,
+    add(node) { this.added = node; },
+    getObjectByName() { return null; },
+    updateWorldMatrix() {},
+    worldToLocal(v) { v.x -= 10; v.y -= 20; v.z -= 30; return v; }
+  };
+  const camera = { getWorldPosition(v) { return v.set(1, 2, 3); } };
+  const vrm = { lookAt: {} };
+  const anim = new AnimationController({
+    THREE: { Vector3, Quaternion, Euler, Object3D },
+    root, vrm, camera, animations: [], expressions: null
+  });
+  anim._syncLookTarget();
+  assert.deepEqual(
+    [anim.lookTarget.position.x, anim.lookTarget.position.y, anim.lookTarget.position.z],
+    [-9, -18, -27],
+    'camera world position is converted to avatar-local coordinates'
+  );
 });
 
 test('arm/elbow config is per-instance and tunable', () => {

@@ -70,7 +70,12 @@ app.get("/api/status", (req, res) => {
     search: !!process.env.TAVILY_API_KEY,
     // 2.0 additions (additive; old clients ignore them)
     version: "2.0.0",
-    health: router.stats // counts/latency only; "connected" means a real request succeeded, see POST /api/test
+    health: router.stats, // counts/latency only; "connected" means a real request succeeded, see POST /api/test
+    realtimeProviders: {
+      gemini: !!process.env.GEMINI_API_KEY,
+      openai: !!process.env.OPENAI_API_KEY
+    },
+    geminiLiveModel: process.env.GEMINI_LIVE_MODEL || "gemini-3.8-live"
   });
 });
 
@@ -344,6 +349,19 @@ app.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
 });
 
 if (require.main === module) {
-  app.listen(PORT, "0.0.0.0", () => console.log(`NOVA Backend running on port ${PORT}`));
+  const http = require("http");
+  const { WebSocket, WebSocketServer } = require("ws");
+  const { attachGeminiLiveProxy } = require("./lib/gemini-live-proxy");
+  const server = http.createServer(app);
+
+  attachGeminiLiveProxy(server, {
+    WebSocket,
+    WebSocketServer,
+    apiKey: process.env.GEMINI_API_KEY,
+    model: process.env.GEMINI_LIVE_MODEL || "gemini-3.8-live",
+    allowedOrigins
+  });
+
+  server.listen(PORT, "0.0.0.0", () => console.log(`NOVA Backend running on port ${PORT}`));
 }
 module.exports = { app };

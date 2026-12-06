@@ -27,6 +27,8 @@ test('GET /api/status: original fields kept, booleans only, no secret values any
   assert.deepEqual(Object.keys(b.providers), ['openrouter', 'openai', 'claude', 'gemini', 'deepseek', 'groq']);
   assert.equal(b.providers.openrouter, true); assert.equal(b.providers.claude, false);
   assert.equal(b.tts, true); assert.equal(b.somaliTts, true); assert.equal(b.search, true); assert.equal(b.fallback, true); assert.ok(b.defaultModels.groq);
+  assert.deepEqual(b.realtimeProviders, { gemini: !!process.env.GEMINI_API_KEY, openai: !!process.env.OPENAI_API_KEY });
+  assert.equal(b.geminiLiveModel, process.env.GEMINI_LIVE_MODEL || 'gemini-3.8-live');
   assert.ok(!JSON.stringify(b).includes('SECRET'));
 });
 

@@ -890,25 +890,52 @@ function listen(){if(!A.voice||A.rec||A.busy)return;
   if(err&&err!=='no-speech'&&err!=='aborted'){if(++A.retry>3){stopVoice();return fail(new Error('Speech recognition failed: '+err))}}else A.retry=0;
   if(text)turn(text);else if(A.voice&&!A.busy)setTimeout(listen,300)};
  try{r.start()}catch{A.rec=null}}
+ window.addEventListener('nova:gemini-runtime-error',async e=>{
+  if(!A.voice||A.geminiFallbackBusy||!window.NOVA2||!NOVA2.realtime||NOVA2.realtimeProvider!=='gemini')return;
+  A.geminiFallbackBusy=true;
+  try{
+   try{await NOVA2.geminiLive?.stop?.('provider-fallback')}catch{}
+   await NOVA2.realtime.start();
+   NOVA2.realtimeProvider='openai';
+   A.voice=true;setState('listening');micUI();
+  }catch(err){
+   A.voice=false;setState('error');micUI();
+   console.warn('[NOVA] runtime OpenAI fallback failed',err);
+  }finally{A.geminiFallbackBusy=false}
+ });
 async function startVoice(){
  A.retry=0;
- if(window.NOVA2&&NOVA2.realtime){
+ if(window.NOVA2&&NOVA2.realtimeProviderReady){
+  try{await NOVA2.realtimeProviderReady}catch{}
+ }
+ const geminiPreferred=window.NOVA2&&NOVA2.realtimeProvider==='gemini'&&NOVA2.geminiLive;
+ const primary=geminiPreferred?NOVA2.geminiLive:(window.NOVA2&&NOVA2.realtime);
+ const fallback=geminiPreferred&&window.NOVA2?NOVA2.realtime:null;
+ if(primary){
   A.voice=true;micUI();
-  try{await NOVA2.realtime.start()}
-  catch(e){A.voice=false;setState('error');micUI()}
-  return
+  try{await primary.start();return}
+  catch(e){
+   if(fallback){
+    try{await primary.stop?.('provider-fallback')}catch{}
+    try{await fallback.start();NOVA2.realtimeProvider='openai';return}
+    catch(fallbackError){console.warn('[NOVA] realtime fallback failed',fallbackError)}
+   }
+   A.voice=false;setState('error');micUI();return
+  }
  }
  A.voice=true;micUI();listen()
 }
 function stopVoice(){
  A.voice=false;A.gen++;A.busy=false;
  if(A.rec){try{A.rec.abort()}catch{}}
+ if(window.NOVA2&&NOVA2.geminiLive)NOVA2.geminiLive.stop('user');
  if(window.NOVA2&&NOVA2.realtime)NOVA2.realtime.stop('user');
  stopSpeech();setState('idle');micUI()
 }
 function interrupt(){
- if(window.NOVA2&&NOVA2.realtime&&NOVA2.realtime.active){
-  NOVA2.realtime.interrupt();
+ const live=window.NOVA2&&(NOVA2.geminiLive&&NOVA2.geminiLive.active?NOVA2.geminiLive:NOVA2.realtime&&NOVA2.realtime.active?NOVA2.realtime:null);
+ if(live){
+  live.interrupt();
   if(state==='speaking')setState('listening');
   micUI();return
  }

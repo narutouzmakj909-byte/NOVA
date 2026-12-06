@@ -15,7 +15,7 @@ function app(speech, realtime = null) {
   const log = [];
   const nova2 = { speech, ...(realtime ? { realtime } : {}) };
   const ctx = {
-    window: { NOVA2: nova2 }, NOVA2: nova2, A: { voice: false, rec: null, busy: false, gen: 0, retry: 0, heard: null }, cfg: { lang: 'en' },
+    window: Object.assign(new EventTarget(), { NOVA2: nova2 }), NOVA2: nova2, A: { voice: false, rec: null, busy: false, gen: 0, retry: 0, heard: null }, cfg: { lang: 'en' },
     state: 'idle', SR: function () {}, $: () => ({ textContent: '', classList: { toggle() {} } }),
     t: k => k, setState: s => { ctx.state = s; log.push(['state', s]); }, micUI() {}, stopSpeech: () => log.push(['stopSpeech']),
     turn: x => log.push(['turn', x]), fail: e => log.push(['fail', e.message]), setTimeout: f => { log.push(['relisten']); }
