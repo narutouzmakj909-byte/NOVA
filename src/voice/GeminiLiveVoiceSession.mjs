@@ -114,11 +114,29 @@ export class GeminiLiveVoiceSession {
         ws.removeEventListener('message', onMessage);
         ws.removeEventListener('close', onClose);
       };
-      const onMessage = event => {
+      const onMessage = async event => {
         let message;
-        try { message = JSON.parse(event.data); } catch { return; }
-        if (message.setupComplete) { cleanup(); resolve(); }
-        else if (message.error) {
+        try {
+          const data = event.data;
+          let raw;
+          if (typeof data === 'string') {
+            raw = data;
+          } else if (data && typeof data.text === 'function') {
+            raw = await data.text();
+          } else if (data instanceof ArrayBuffer || ArrayBuffer.isView(data)) {
+            raw = new TextDecoder().decode(data);
+          } else {
+            return;
+          }
+          message = JSON.parse(raw);
+        } catch {
+          return;
+        }
+        if (generation !== this.generation) return;
+        if (message.setupComplete) {
+          cleanup();
+          resolve();
+        } else if (message.error) {
           cleanup();
           const detail = typeof message.error.message === 'string'
             ? message.error.message.slice(0, 500)
@@ -129,8 +147,15 @@ export class GeminiLiveVoiceSession {
           reject(new Error(code ? `${detail} [${code}]` : detail));
         }
       };
-      const onClose = () => { cleanup(); reject(new Error('Gemini Live closed before setup completed.')); };
-      if (generation !== this.generation) { cleanup(); reject(new Error('Gemini Live startup was cancelled.')); return; }
+      const onClose = () => {
+        cleanup();
+        reject(new Error('Gemini Live closed before setup completed.'));
+      };
+      if (generation !== this.generation) {
+        cleanup();
+        reject(new Error('Gemini Live startup was cancelled.'));
+        return;
+      }
       ws.addEventListener('message', onMessage);
       ws.addEventListener('close', onClose, { once: true });
     });
@@ -177,6 +202,7 @@ export class GeminiLiveVoiceSession {
       if (!current()) throw new Error('Gemini Live startup was cancelled.');
 
       const lang = this.lang() === 'so' ? 'so' : 'en';
+      const setupReady = this._waitForSetup(generation);
       this._send({
         setup: {
           model: 'models/gemini-3.8-live',
@@ -195,7 +221,7 @@ export class GeminiLiveVoiceSession {
           outputAudioTranscription: {}
         }
       });
-      await this._waitForSetup(generation);
+      await setupReady;
       if (!current()) throw new Error('Gemini Live startup was cancelled.');
 
       this._startMicrophone();

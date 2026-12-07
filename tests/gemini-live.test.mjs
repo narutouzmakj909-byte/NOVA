@@ -118,6 +118,39 @@ test('Gemini Live converts mic audio to 16kHz PCM chunks and cleans up on stop',
 });
 
 
+test('Gemini Live recognizes an immediate Blob setupComplete response', async () => {
+  const browser = installBrowser();
+  class ImmediateBlobSetupSocket extends FakeBrowserSocket {
+    send(raw) {
+      const message = JSON.parse(raw);
+      this.sent.push(message);
+      if (message.setup) {
+        this.dispatchEvent(new MessageEvent('message', {
+          data: new Blob([JSON.stringify({ setupComplete: {} })])
+        }));
+      }
+    }
+  }
+  const session = new GeminiLiveVoiceSession({
+    apiBase: 'https://nova.example',
+    WebSocketImpl: ImmediateBlobSetupSocket,
+    AudioContextImpl: FakeAudioContext,
+    mediaDevices: {
+      getUserMedia: async () => ({ getTracks: () => [{ stop() {} }] })
+    }
+  });
+  try {
+    await session.start();
+    assert.equal(session.active, true);
+    assert.equal(session.connecting, false);
+    assert.equal(ImmediateBlobSetupSocket.last.sent.length, 1);
+  } finally {
+    await session.stop('test-cleanup');
+    session.destroy();
+    browser.restore();
+  }
+});
+
 test('Gemini Live active server error cleans up before runtime fallback', async () => {
   const track = { stopped: false, stop() { this.stopped = true; } };
   const errors = [];
