@@ -891,17 +891,11 @@ function listen(){if(!A.voice||A.rec||A.busy)return;
   if(text)turn(text);else if(A.voice&&!A.busy)setTimeout(listen,300)};
  try{r.start()}catch{A.rec=null}}
  window.addEventListener('nova:gemini-runtime-error',async e=>{
-  if(!A.voice||A.geminiFallbackBusy||!window.NOVA2||!NOVA2.realtime||NOVA2.realtimeProvider!=='gemini')return;
-  A.geminiFallbackBusy=true;
-  try{
-   try{await NOVA2.geminiLive?.stop?.('provider-fallback')}catch{}
-   await NOVA2.realtime.start();
-   NOVA2.realtimeProvider='openai';
-   A.voice=true;setState('listening');micUI();
-  }catch(err){
-   A.voice=false;setState('error');micUI();
-   console.warn('[NOVA] runtime OpenAI fallback failed',err);
-  }finally{A.geminiFallbackBusy=false}
+  if(!A.voice||!window.NOVA2||NOVA2.realtimeProvider!=='gemini')return;
+  A.voice=false;
+  try{await NOVA2.geminiLive?.stop?.('runtime-error')}catch{}
+  fail(new Error(e.detail?.message||'Gemini Live connection lost.'));
+  micUI();
  });
 async function startVoice(){
  A.retry=0;
@@ -910,17 +904,16 @@ async function startVoice(){
  }
  const geminiPreferred=window.NOVA2&&NOVA2.realtimeProvider==='gemini'&&NOVA2.geminiLive;
  const primary=geminiPreferred?NOVA2.geminiLive:(window.NOVA2&&NOVA2.realtime);
- const fallback=geminiPreferred&&window.NOVA2?NOVA2.realtime:null;
  if(primary){
   A.voice=true;micUI();
   try{await primary.start();return}
   catch(e){
-   if(fallback){
-    try{await primary.stop?.('provider-fallback')}catch{}
-    try{await fallback.start();NOVA2.realtimeProvider='openai';return}
-    catch(fallbackError){console.warn('[NOVA] realtime fallback failed',fallbackError)}
-   }
-   A.voice=false;setState('error');micUI();return
+   try{await primary.stop?.('startup-failed')}catch{}
+   A.voice=false;
+   setState('error');
+   fail(e);
+   micUI();
+   return
   }
  }
  A.voice=true;micUI();listen()
