@@ -186,11 +186,20 @@ app.post("/api/chat/stream", chatLimit, async (req, res) => {
 // ---------- ELEVENLABS TTS ----------
 function configuredVoices() {
   const list = [];
-  if (process.env.ELEVENLABS_VOICE_ID) list.push({ id: process.env.ELEVENLABS_VOICE_ID, label: "Default", default: true });
   (process.env.ELEVENLABS_VOICES || "").split(",").map(s => s.trim()).filter(Boolean).forEach(p => {
-    const [id, ...rest] = p.split(":");
-    if (/^[A-Za-z0-9]{10,40}$/.test(id) && !list.some(v => v.id === id)) list.push({ id, label: rest.join(":").trim() || id });
+    const [rawId, ...rest] = p.split(":");
+    const id = rawId.trim();
+    if (/^[A-Za-z0-9]{10,40}$/.test(id) && !list.some(v => v.id === id)) {
+      list.push({ id, label: rest.join(":").trim() || id, default: false });
+    }
   });
+
+  const defaultId = (process.env.ELEVENLABS_VOICE_ID || "").trim();
+  if (/^[A-Za-z0-9]{10,40}$/.test(defaultId)) {
+    const existing = list.find(v => v.id === defaultId);
+    if (existing) existing.default = true;
+    else list.unshift({ id: defaultId, label: "Default", default: true });
+  }
   return list;
 }
 
@@ -217,7 +226,21 @@ async function availableElevenVoices() {
           headers: { "xi-api-key": process.env.ELEVENLABS_API_KEY },
           signal: AbortSignal.timeout(10000)
         });
-        if (!response.ok) throw new Error("Voice list request failed");
+
+        if (!response.ok) {
+          const status = Number(response.status) || 0;
+          const label = status === 401 ? "Unauthorized"
+            : status === 403 ? "Forbidden"
+            : status === 429 ? "Rate limited"
+            : status >= 500 ? "Provider server error"
+            : "Request rejected";
+          return {
+            voices: fallback,
+            source: "configured",
+            warning: `Could not load account voices (HTTP ${status || "unknown"} ${label}); showing configured voices only.`
+          };
+        }
+
         const data = await response.json();
         for (const voice of Array.isArray(data.voices) ? data.voices : []) {
           const id = voice.voice_id;
@@ -231,14 +254,26 @@ async function availableElevenVoices() {
         if (!data.has_more || !data.next_page_token) break;
         pageToken = data.next_page_token;
       }
+
       for (const voice of fallback) {
         const existing = found.find(v => v.id === voice.id);
-        if (existing) existing.default = !!voice.default;
-        else found.push(voice);
+        if (existing) {
+          existing.default = !!voice.default;
+          if (voice.label !== "Default") existing.label = voice.label;
+        } else {
+          found.push(voice);
+        }
       }
       return { voices: found, source: "account" };
-    } catch {
-      return { voices: fallback, source: "configured", warning: "Could not load account voices; showing configured voices only." };
+    } catch (error) {
+      const reason = error?.name === "TimeoutError" || error?.name === "AbortError"
+        ? "request timed out"
+        : "network or response error";
+      return {
+        voices: fallback,
+        source: "configured",
+        warning: `Could not load account voices (${reason}); showing configured voices only.`
+      };
     }
   })();
 
@@ -246,7 +281,8 @@ async function availableElevenVoices() {
     const result = await elevenVoicesPending;
     elevenVoicesCache = {
       ...result,
-      expires: Date.now() + (result.source === "account" ? 300000 : 30000)
+      // Do not cache failures: the next request should retry the account API.
+      expires: result.warning ? Date.now() : Date.now() + 300000
     };
     return elevenVoicesCache;
   } finally {

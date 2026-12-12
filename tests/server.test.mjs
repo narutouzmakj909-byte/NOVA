@@ -10,7 +10,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const Module = require('module'); const orig = Module._resolveFilename;
 const stubs = { express: 'express-stub.cjs', cors: 'cors-stub.cjs', dotenv: 'dotenv-stub.cjs' };
 Module._resolveFilename = function (req, ...a) { return stubs[req] ? path.join(here, 'helpers', stubs[req]) : orig.call(this, req, ...a); };
-Object.assign(process.env, { OPENROUTER_API_KEY: 'SECRET-or', GROQ_API_KEY: 'SECRET-groq', APINEX_API_KEY: 'SECRET-apinex', ELEVENLABS_API_KEY: 'SECRET-el', ELEVENLABS_VOICE_ID: 'defaultVoice1234', ELEVENLABS_VOICES: 'otherVoice56789:Soft', TAVILY_API_KEY: 'SECRET-tv' });
+Object.assign(process.env, { OPENROUTER_API_KEY: 'SECRET-or', GROQ_API_KEY: 'SECRET-groq', APINEX_API_KEY: 'SECRET-apinex', ELEVENLABS_API_KEY: 'SECRET-el', ELEVENLABS_VOICE_ID: 'defaultVoice1234', ELEVENLABS_VOICES: 'defaultVoice1234:NOVA,otherVoice56789:Soft', TAVILY_API_KEY: 'SECRET-tv' });
 const { app } = require('../server.js');
 Module._resolveFilename = orig;
 
@@ -73,6 +73,26 @@ test('POST /api/test performs a real request: 502 on upstream failure, success o
   const bad = await call('POST', '/api/test', { provider: 'groq' }); assert.equal(bad.code, 502); assert.equal(n, 1);
   mockFetch(() => jsonRes({ choices: [{ message: { content: 'ok' } }] }));
   const good = await call('POST', '/api/test', { provider: 'groq' }); assert.equal(good.body.success, true); assert.equal(good.body.provider, 'groq');
+});
+
+test('GET /api/voices: safe account failure diagnostics, retry, and configured NOVA label', async () => {
+  mockFetch(() => jsonRes({ error: { message: 'SECRET-el' } }, 401));
+  const failed = await call('GET', '/api/voices');
+  assert.equal(failed.code, 200);
+  assert.equal(failed.body.source, 'configured');
+  assert.match(failed.body.warning, /HTTP 401 Unauthorized/);
+  assert.ok(!JSON.stringify(failed.body).includes('SECRET'));
+  const novaFallback = failed.body.voices.find(v => v.id === 'defaultVoice1234');
+  assert.equal(novaFallback.label, 'NOVA');
+  assert.equal(novaFallback.default, true);
+
+  mockFetch(() => jsonRes({ voices: [{ voice_id: 'accountVoice12345', name: 'Account Voice' }] }));
+  const recovered = await call('GET', '/api/voices');
+  assert.equal(recovered.body.source, 'account');
+  assert.ok(recovered.body.voices.some(v => v.id === 'accountVoice12345'));
+  const nova = recovered.body.voices.find(v => v.id === 'defaultVoice1234');
+  assert.equal(nova.label, 'NOVA');
+  assert.equal(nova.default, true);
 });
 
 test('POST /api/tts: validation, voice allowlist, clamped settings, safe errors', async () => {
