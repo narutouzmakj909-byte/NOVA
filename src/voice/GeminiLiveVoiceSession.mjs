@@ -8,6 +8,8 @@ export class GeminiLiveVoiceSession {
     onTranscript = () => {},
     onError = () => {},
     onRuntimeError = () => {},
+    onAssistantResponse = null,
+    onAssistantInterrupt = () => {},
     WebSocketImpl = (typeof WebSocket !== 'undefined' ? WebSocket : null),
     mediaDevices = (typeof navigator !== 'undefined' ? navigator.mediaDevices : null),
     AudioContextImpl = (typeof AudioContext !== 'undefined' ? AudioContext : null),
@@ -20,6 +22,8 @@ export class GeminiLiveVoiceSession {
     this.onTranscript = onTranscript;
     this.onError = onError;
     this.onRuntimeError = onRuntimeError;
+    this.onAssistantResponse = typeof onAssistantResponse === 'function' ? onAssistantResponse : null;
+    this.onAssistantInterrupt = onAssistantInterrupt;
     this.WebSocketImpl = WebSocketImpl;
     this.mediaDevices = mediaDevices;
     this.AudioContextImpl = AudioContextImpl;
@@ -474,6 +478,7 @@ export class GeminiLiveVoiceSession {
       this.diag.interruptions++;
       this._clearThinkingTimer();
       this._stopPlayback();
+      try { this.onAssistantInterrupt(); } catch {}
       this._status('listening');
     }
     if (content.inputTranscription?.text) {
@@ -491,7 +496,8 @@ export class GeminiLiveVoiceSession {
         this.diag.audioChunksReceived++;
         this.diag.lastAudioInAt = Date.now();
         this._clearThinkingTimer();
-        this._playAudio(data.data);
+        // When external TTS is configured, discard Gemini audio and speak its transcript instead.
+        if (!this.onAssistantResponse) this._playAudio(data.data);
       }
       if (part.text && !content.outputTranscription?.text) {
         this.assistantDraft += part.text;
@@ -501,7 +507,17 @@ export class GeminiLiveVoiceSession {
     if (content.turnComplete) {
       this.diag.turnsCompleted++;
       this._clearThinkingTimer();
-      if (this.assistantDraft.trim()) this.onTranscript('assistant', this.assistantDraft.trim());
+      const responseText = this.assistantDraft.trim();
+      if (responseText) {
+        this.onTranscript('assistant', responseText);
+        if (this.onAssistantResponse) {
+          Promise.resolve()
+            .then(() => this.onAssistantResponse(responseText))
+            .catch(error => {
+              try { this.onRuntimeError(error); } catch {}
+            });
+        }
+      }
       this.assistantDraft = '';
       this.turnFinished = true;
       this._finishOutputIfReady();
@@ -510,8 +526,9 @@ export class GeminiLiveVoiceSession {
   }
 
   interrupt() {
-    // Gemini's automatic VAD handles barge-in; stop queued local playback immediately.
+    // Gemini's automatic VAD handles barge-in; stop both local and external speech.
     this._stopPlayback();
+    try { this.onAssistantInterrupt(); } catch {}
     this._status('listening');
   }
 
@@ -550,6 +567,7 @@ export class GeminiLiveVoiceSession {
     this.stopping = true;
     this.generation++;
     this.connecting = false;
+    try { this.onAssistantInterrupt(); } catch {}
     await this._dispose();
     this.stopping = false;
     this._status(reason === 'background' || reason === 'pagehide' ? 'stopped-background' : 'idle');

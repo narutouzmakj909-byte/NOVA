@@ -76,6 +76,41 @@ test('mixed Blob/string frames are processed in arrival order', async () => {
   } finally { await session.stop('t'); session.destroy(); restore(); }
 });
 
+test('external TTS speaks Gemini transcription and suppresses Gemini audio playback', async () => {
+  const restore = browser();
+  const spoken = [], interrupted = [];
+  const { session, transcripts } = mk({
+    onAssistantResponse: async text => spoken.push(text),
+    onAssistantInterrupt: () => interrupted.push(true)
+  });
+  try {
+    await session.start();
+    Sock.last.emit({ serverContent: { outputTranscription: { text: 'Salaam ' } } }, true);
+    Sock.last.emit({
+      serverContent: {
+        modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm;rate=24000', data: pcmB64() } }] }
+      }
+    }, true);
+    Sock.last.emit({
+      serverContent: { outputTranscription: { text: 'NOVA.' }, turnComplete: true }
+    }, true);
+    await tick();
+    await tick();
+
+    assert.deepEqual(spoken, ['Salaam NOVA.']);
+    assert.equal(Ctx.last.sources, 0, 'Gemini audio must not play when external TTS is enabled');
+    assert.deepEqual(transcripts.at(-1), ['assistant', 'Salaam NOVA.']);
+
+    Sock.last.emit({ serverContent: { interrupted: true } }, true);
+    await tick();
+    assert.equal(interrupted.length, 1, 'barge-in must stop external TTS');
+  } finally {
+    await session.stop('t');
+    session.destroy();
+    restore();
+  }
+});
+
 test('malformed frames are counted, never logged with content, and do not break the session', async () => {
   const restore = browser();
   const { session } = mk();

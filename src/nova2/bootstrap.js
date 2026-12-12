@@ -310,6 +310,22 @@ body.avatar-live #coreStage{background:transparent;pointer-events:none;min-heigh
         },
         onRuntimeError: error => {
           try { window.dispatchEvent(new CustomEvent('nova:gemini-runtime-error', { detail: { message: error?.message || 'Gemini Live connection lost.' } })); } catch {}
+        },
+        onAssistantResponse: text => {
+          const voice = NOVA2.voice;
+          if (!voice) {
+            bridge.toast('ElevenLabs voice engine is unavailable.');
+            return;
+          }
+          bridge.setState('speaking');
+          return voice.speak(text).catch(error => {
+            bridge.toast(error?.message || 'ElevenLabs voice playback failed.');
+          }).finally(() => {
+            if (NOVA2.geminiLive?.active) bridge.setState('listening');
+          });
+        },
+        onAssistantInterrupt: () => {
+          try { NOVA2.voice?.stop(); } catch {}
         }
       });
     }
