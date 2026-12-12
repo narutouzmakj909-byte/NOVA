@@ -1,6 +1,6 @@
 // Lip sync driven by the real audio signal (Web Audio analyser) of the TTS element.
 // This is amplitude + spectral-band driven, NOT phoneme-accurate: neither ElevenLabs nor the Somali TTS return viseme timing.
-// If Web Audio is unavailable, falls back to a speech-like envelope while audio is actually playing.
+// If Web Audio is unavailable, the mouth stays closed rather than inventing speech motion.
 
 // Pure function (unit-tested): turn spectrum band energies into mouth shape weights.
 export function mouthFromBands({ rms, low, mid, high }, gain = 1) {
@@ -20,7 +20,7 @@ export function mouthFromBands({ rms, low, mid, high }, gain = 1) {
 export class LipSyncController {
   constructor({ audioManager, expressions, gain = 1 }) {
     this.am = audioManager; this.expr = expressions; this.gain = gain;
-    this.mode = 'none';            // 'analyser' | 'envelope' | 'none'
+    this.mode = 'none';            // 'analyser' | 'none'
     this.audio = null; this.analyser = null; this.data = null; this.sr = 44100;
     this.mouth = { aa: 0, ih: 0, ou: 0, ee: 0, oh: 0 };
     this.t = 0; this.fallbackTimer = null;
@@ -37,7 +37,11 @@ export class LipSyncController {
       this.analyser = an; this.sr = ctx.sampleRate; this.data = new Uint8Array(an.frequencyBinCount);
       this.mode = 'analyser';
     } catch {
-      this.mode = 'envelope';
+      this.analyser = null;
+      this.data = null;
+      this.mode = 'none';
+      this.expr.clearOverlay(['aa', 'ih', 'ou', 'ee', 'oh']);
+      this.mouth = { aa: 0, ih: 0, ou: 0, ee: 0, oh: 0 };
     }
     audioEl.addEventListener('ended', () => this.detach(audioEl), { once: true });
     audioEl.addEventListener('pause', () => { if (audioEl.ended || audioEl.currentTime === 0 || audioEl.paused) this.detach(audioEl); }, { once: true });
@@ -62,16 +66,8 @@ export class LipSyncController {
     return { rms, low, mid, high };
   }
   update(dt) {
-    if (this.mode === 'none') return;
-    let target;
-    if (this.mode === 'analyser') {
-      target = mouthFromBands(this._bands(), this.gain);
-    } else {
-      if (!this.audio || this.audio.paused) { this.detach(); return; }
-      this.t += dt;
-      const o = Math.max(0, Math.sin(this.t * 11) * 0.5 + Math.sin(this.t * 4.3) * 0.35 + 0.2);
-      target = { aa: o * 0.7, oh: o * 0.2, ih: 0, ou: 0, ee: o * 0.1 };
-    }
+    if (this.mode !== 'analyser' || !this.analyser) return;
+    const target = mouthFromBands(this._bands(), this.gain);
     const k = 1 - Math.exp(-dt * 22);   // fast attack/release so the mouth tracks syllables
     for (const key of Object.keys(this.mouth)) {
       this.mouth[key] += (target[key] - this.mouth[key]) * k;

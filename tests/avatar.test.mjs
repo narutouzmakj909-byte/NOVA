@@ -56,12 +56,15 @@ test('lip sync: silence closes the mouth, louder audio opens it, shape weights s
   assert.ok(vowelO.oh > vowelE.oh); assert.ok(vowelE.ee > vowelO.ee);
 });
 
-test('lip sync controller closes the mouth when audio ends (no analyser available -> envelope fallback)', () => {
+test('lip sync keeps the mouth closed when no real audio analyser is available', () => {
   const ex = new ExpressionController({ vrm: fakeVrm(['aa']) });
   const lip = new LipSyncController({ audioManager: { getContext: () => null }, expressions: ex });
   const handlers = {}; const audio = { paused: false, addEventListener: (e, f) => { handlers[e] = f; } };
-  lip.attach(audio); assert.equal(lip.mode, 'envelope');
+  lip.attach(audio);
+  assert.equal(lip.mode, 'none');
   for (let i = 0; i < 20; i++) lip.update(1 / 30);
-  assert.ok(Object.values(lip.mouth).some(v => v > 0));
-  handlers.ended(); assert.equal(lip.mode, 'none'); assert.equal(ex.overlay.aa, undefined);
+  assert.deepEqual(lip.mouth, { aa: 0, ih: 0, ou: 0, ee: 0, oh: 0 });
+  handlers.ended();
+  assert.equal(lip.mode, 'none');
+  assert.equal(ex.overlay.aa, undefined);
 });

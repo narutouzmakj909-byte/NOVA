@@ -78,15 +78,25 @@ test('POST /api/test performs a real request: 502 on upstream failure, success o
 test('POST /api/tts: validation, voice allowlist, clamped settings, safe errors', async () => {
   assert.equal((await call('POST', '/api/tts', { text: '' })).code, 400);
   let sent;
-  mockFetch((u, i) => { sent = { u, body: JSON.parse(i.body), key: i.headers['xi-api-key'] }; return jsonRes({}); });
-  const r = await call('POST', '/api/tts', { text: 'hello', speed: 9, voice_id: 'evilVoice123456', stability: 5, style: 0.4 });
+  mockFetch((u, i = {}) => {
+    if (u.includes('/v2/voices')) return jsonRes({ voices: [{ voice_id: 'accountVoice12345', name: 'Account Voice' }] });
+    sent = { u, body: i.body ? JSON.parse(i.body) : null, key: i.headers && i.headers['xi-api-key'] };
+    return jsonRes({});
+  });
+  const rejected = await call('POST', '/api/tts', { text: 'hello', voice_id: 'evilVoice123456' });
+  assert.equal(rejected.code, 400, 'unknown voice IDs must not silently fall back');
+  const r = await call('POST', '/api/tts', { text: 'hello', speed: 9, stability: 5, style: 0.4 });
   assert.equal(r.code, 200); assert.equal(r.headers['Content-Type'], 'audio/mpeg');
-  assert.ok(sent.u.endsWith('/defaultVoice1234'), 'unknown voice ids are ignored'); assert.equal(sent.body.voice_settings.speed, 1.2); assert.equal(sent.body.voice_settings.stability, 1); assert.equal(sent.body.voice_settings.style, 0.4);
+  assert.ok(sent.u.endsWith('/defaultVoice1234')); assert.equal(sent.body.voice_settings.speed, 1.2); assert.equal(sent.body.voice_settings.stability, 1); assert.equal(sent.body.voice_settings.style, 0.4);
   await call('POST', '/api/tts', { text: 'hello', voice_id: 'otherVoice56789' }); assert.ok(sent.u.endsWith('/otherVoice56789'));
+  await call('POST', '/api/tts', { text: 'hello', voice_id: 'accountVoice12345' }); assert.ok(sent.u.endsWith('/accountVoice12345'));
   const legacy = await call('POST', '/api/tts', { text: 'hello' }); assert.equal(sent.body.voice_settings.stability, 0.5); assert.ok(!('style' in sent.body.voice_settings));
   mockFetch(() => ({ ok: false, status: 401, text: async () => 'SECRET-body', json: async () => ({}) }));
   const e = await call('POST', '/api/tts', { text: 'hello' }); assert.equal(e.code, 502); assert.ok(!JSON.stringify(e.body).includes('SECRET'));
-  const v = await call('GET', '/api/voices'); assert.deepEqual(v.body.voices.map(x => x.label), ['Default', 'Soft']);
+  const v = await call('GET', '/api/voices');
+  assert.ok(v.body.voices.some(x => x.id === 'accountVoice12345'));
+  assert.ok(v.body.voices.some(x => x.id === 'defaultVoice1234'));
+  assert.ok(v.body.voices.some(x => x.id === 'otherVoice56789'));
 });
 
 test('POST /api/tts/somali: validation, host allowlist (SSRF guard), success', async () => {

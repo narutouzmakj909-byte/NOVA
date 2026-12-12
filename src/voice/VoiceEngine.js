@@ -15,6 +15,7 @@ export class VoiceEngine {
     this.bridge = bridge; this.settings = settings; this.audio = audio; this.fetch = fetchImpl;
     this.token = 0; this.status = 'idle'; this.error = null; this.listeners = new Set(); this.chain = Promise.resolve();
     this.aborts = new Set();
+    this.voiceListWarning = null;
   }
   on(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
   _set(status, error = null) {
@@ -26,7 +27,20 @@ export class VoiceEngine {
     return { speed: !somali, voiceSelect: !somali, expressiveness: !somali, emotionTags: false, lipSync: true };
   }
   async listVoices() {
-    try { const r = await this.fetch(this.bridge.apiBase() + '/api/voices'); return r.ok ? (await r.json()).voices || [] : []; } catch { return []; }
+    this.voiceListWarning = null;
+    try {
+      const r = await this.fetch(this.bridge.apiBase() + '/api/voices');
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        this.voiceListWarning = data.error || `Voice list request failed (${r.status}).`;
+        return [];
+      }
+      this.voiceListWarning = data.warning || null;
+      return Array.isArray(data.voices) ? data.voices.filter(v => v && typeof v.id === 'string' && v.id) : [];
+    } catch {
+      this.voiceListWarning = 'Could not connect to the voice list service.';
+      return [];
+    }
   }
   _request(part) {
     const somali = this.settings.provider === 'somali';

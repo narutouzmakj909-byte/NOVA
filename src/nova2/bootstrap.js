@@ -150,31 +150,56 @@ body.avatar-live #coreStage{background:transparent;pointer-events:none;min-heigh
     $('#n2speed').value = vs.speed; $('#n2speed').oninput = e => vs.setSpeed(e.target.value);
     $('#n2expr').value = vs.expressiveness == null ? 0.4 : vs.expressiveness; $('#n2expr').oninput = e => vs.setExpressiveness(e.target.value);
     $('#n2exprst').onclick = () => { vs.setExpressiveness(null); $('#n2expr').value = 0.4; };
+    const profileNames = { nova: 'NOVA · Kurumin (female)', luna: 'LUNA · Anna Kim (female)', kael: 'KAEL · Alan (male)' };
+    const profileSelects = Object.keys(profileNames).map(profile => $(`#n2voice-${profile}`));
     const caps = () => {
       const c = ve.capabilities();
-      $('#n2speed').disabled = !c.speed; $('#n2expr').disabled = !c.expressiveness; $('#n2exprst').disabled = !c.expressiveness;
-      $('#n2vnote').textContent = c.expressiveness ? 'Expressiveness lowers voice stability and adds style (supported by ElevenLabs). Emotion tags are not supported by the voice providers.' : 'The Somali voice provider has no speed, voice or expression controls.';
+      $('#n2speed').disabled = !c.speed;
+      $('#n2expr').disabled = !c.expressiveness;
+      $('#n2exprst').disabled = !c.expressiveness;
+      $('#n2profile').disabled = !c.voiceSelect;
+      for (const select of profileSelects) select.disabled = !c.voiceSelect;
+      $('#n2vnote').textContent = c.expressiveness
+        ? 'Choose voices from your ElevenLabs account. Each profile saves its own voice. Expressiveness adjusts supported voice settings.'
+        : 'The Somali voice provider does not support voice selection, speed or expressiveness. Your saved ElevenLabs profiles are preserved.';
     };
     caps(); panelObserve(caps);
-    const profileNames = { nova: 'NOVA · Kurumin (female)', luna: 'LUNA · Anna Kim (female)', kael: 'KAEL · Alan (male)' };
     $('#n2profile').value = vs.activeProfile;
-    $('#n2profile').onchange = e => { vs.selectProfile(e.target.value); $('#n2switchnote').textContent = `${profileNames[vs.activeProfile]} is now active.`; };
+    $('#n2profile').onchange = e => {
+      if (vs.selectProfile(e.target.value)) {
+        $('#n2switchnote').textContent = `${profileNames[vs.activeProfile]} is now active.`;
+      }
+    };
     ve.listVoices().then(v => {
-      const supplied = {
-        nova: { id: 'UiDW9qKjB9LaJDdoINsZ', label: 'NOVA · Kurumin (female)' },
-        luna: { id: 'uyVNoMrnUku1dZyVEXwD', label: 'LUNA · Anna Kim (female)' },
-        kael: { id: 'MnXpgT0t34GbXS2z7PH2', label: 'KAEL · Alan (male)' }
-      };
+      const warning = ve.voiceListWarning;
       for (const profile of Object.keys(profileNames)) {
         const select = $(`#n2voice-${profile}`);
+        const savedId = vs.profiles[profile] || '';
         const entries = [...v];
-        if (!entries.some(x => x.id === supplied[profile].id)) entries.unshift(supplied[profile]);
-        select.innerHTML = '<option value="">Choose voice…</option>' + entries.map(x => `<option value="${esc(x.id)}">${esc(x.label || x.name || x.id)}</option>`).join('');
-        select.value = vs.profiles[profile] || supplied[profile].id;
-        select.onchange = e => { vs.setProfileVoice(profile, e.target.value); if (vs.activeProfile === profile) vs.selectProfile(profile); $('#n2switchnote').textContent = e.target.value ? `${profileNames[profile]} voice saved.` : `${profileNames[profile]} voice cleared.`; };
+        const savedAvailable = !savedId || entries.some(x => x.id === savedId);
+        if (savedId && !savedAvailable) {
+          entries.unshift({ id: savedId, label: 'Previously saved voice — not in current account list' });
+        }
+        select.innerHTML = '<option value="">Choose voice…</option>' +
+          entries.map(x => `<option value="${esc(x.id)}">${esc(x.label || x.name || x.id)}</option>`).join('');
+        select.value = savedId;
+        select.onchange = e => {
+          vs.setProfileVoice(profile, e.target.value);
+          $('#n2switchnote').textContent = e.target.value
+            ? `${profileNames[profile]} voice saved.`
+            : `${profileNames[profile]} voice cleared.`;
+        };
       }
-      $('#n2switchnote').textContent = 'Your three selected voice IDs are installed. Choose the active voice above to switch.';
       $('#n2profile').value = vs.activeProfile;
+      if (warning) {
+        $('#n2switchnote').textContent = warning + ' Check the server connection or ElevenLabs API key.';
+      } else if (!v.length) {
+        $('#n2switchnote').textContent = 'No account voices were returned. Check your ElevenLabs account and API key.';
+      } else {
+        $('#n2switchnote').textContent = `${v.length} ElevenLabs voices loaded. Choose a voice for each profile, then switch using Active voice.`;
+      }
+    }).catch(() => {
+      $('#n2switchnote').textContent = 'Could not load voices. Check your connection and try again.';
     });
   }
   function panelObserve(fn) { // re-evaluate capabilities when the provider setting changes

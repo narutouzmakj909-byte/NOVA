@@ -184,7 +184,6 @@ app.post("/api/chat/stream", chatLimit, async (req, res) => {
 });
 
 // ---------- ELEVENLABS TTS ----------
-// Optional extra voices from env: ELEVENLABS_VOICES="id:Label,id2:Label2" (the default voice is always allowed).
 function configuredVoices() {
   const list = [];
   if (process.env.ELEVENLABS_VOICE_ID) list.push({ id: process.env.ELEVENLABS_VOICE_ID, label: "Default", default: true });
@@ -194,7 +193,75 @@ function configuredVoices() {
   });
   return list;
 }
-app.get("/api/voices", (req, res) => res.json({ voices: configuredVoices().map(({ id, label, default: d }) => ({ id, label, default: !!d })) }));
+
+let elevenVoicesCache = null;
+let elevenVoicesPending = null;
+
+async function availableElevenVoices() {
+  if (elevenVoicesCache && elevenVoicesCache.expires > Date.now()) return elevenVoicesCache;
+  if (elevenVoicesPending) return elevenVoicesPending;
+
+  elevenVoicesPending = (async () => {
+    const fallback = configuredVoices();
+    if (!process.env.ELEVENLABS_API_KEY) {
+      return { voices: fallback, source: "configured", warning: "ElevenLabs API key is not configured." };
+    }
+    try {
+      const found = [];
+      let pageToken = "";
+      for (let page = 0; page < 5; page++) {
+        const url = new URL("https://api.elevenlabs.io/v2/voices");
+        url.searchParams.set("page_size", "100");
+        if (pageToken) url.searchParams.set("next_page_token", pageToken);
+        const response = await fetch(url.toString(), {
+          headers: { "xi-api-key": process.env.ELEVENLABS_API_KEY },
+          signal: AbortSignal.timeout(10000)
+        });
+        if (!response.ok) throw new Error("Voice list request failed");
+        const data = await response.json();
+        for (const voice of Array.isArray(data.voices) ? data.voices : []) {
+          const id = voice.voice_id;
+          if (typeof id !== "string" || !/^[A-Za-z0-9]{10,40}$/.test(id) || found.some(v => v.id === id)) continue;
+          found.push({
+            id,
+            label: typeof voice.name === "string" && voice.name.trim() ? voice.name.trim() : id,
+            default: id === process.env.ELEVENLABS_VOICE_ID
+          });
+        }
+        if (!data.has_more || !data.next_page_token) break;
+        pageToken = data.next_page_token;
+      }
+      for (const voice of fallback) {
+        const existing = found.find(v => v.id === voice.id);
+        if (existing) existing.default = !!voice.default;
+        else found.push(voice);
+      }
+      return { voices: found, source: "account" };
+    } catch {
+      return { voices: fallback, source: "configured", warning: "Could not load account voices; showing configured voices only." };
+    }
+  })();
+
+  try {
+    const result = await elevenVoicesPending;
+    elevenVoicesCache = {
+      ...result,
+      expires: Date.now() + (result.source === "account" ? 300000 : 30000)
+    };
+    return elevenVoicesCache;
+  } finally {
+    elevenVoicesPending = null;
+  }
+}
+
+app.get("/api/voices", async (req, res) => {
+  const result = await availableElevenVoices();
+  res.json({
+    voices: result.voices.map(({ id, label, default: d }) => ({ id, label, default: !!d })),
+    source: result.source,
+    ...(result.warning ? { warning: result.warning } : {})
+  });
+});
 
 app.post("/api/tts", ttsLimit, async (req, res) => {
   try {
@@ -203,8 +270,12 @@ app.post("/api/tts", ttsLimit, async (req, res) => {
     const t = validateText(b.text, 5000);
     if (t.error) return safeFail(res, 400, t.error);
 
-    const allowed = configuredVoices();
-    const voiceId = allowed.some(v => v.id === b.voice_id) ? b.voice_id : process.env.ELEVENLABS_VOICE_ID;
+    const available = await availableElevenVoices();
+    const allowed = available.voices;
+    if (b.voice_id && !allowed.some(v => v.id === b.voice_id)) {
+      return safeFail(res, 400, "Codka la doortay lama helin ama lama oggola. Dib u dooro cod ku jira liiska.");
+    }
+    const voiceId = b.voice_id || process.env.ELEVENLABS_VOICE_ID;
     // Only provider-supported settings are forwarded; defaults match the original behaviour.
     const voice_settings = {
       stability: clamp(b.stability, 0, 1, 0.5),

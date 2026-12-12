@@ -25,7 +25,12 @@ export class VoiceSettings {
   get speed() { return Number(this.bridge.getCfg().speed) || 1; }
   get volume() { return this.bridge.getCfg().vol; }
   get provider() { return this.bridge.getCfg().ttsProvider || 'elevenlabs'; }
-  get voiceId() { return this.data.profiles?.[this.data.activeProfile] || this.data.voiceId || ''; }
+  get voiceId() {
+    const profiles = this.data.profiles || {};
+    return Object.hasOwn(profiles, this.activeProfile)
+      ? String(profiles[this.activeProfile] || '')
+      : String(this.data.voiceId || '');
+  }
   get activeProfile() { return this.data.activeProfile || 'nova'; }
   get profiles() { return { ...DEFAULTS.profiles, ...(this.data.profiles || {}) }; }
   setProfileVoice(profile, id) { if (!Object.hasOwn(DEFAULTS.profiles, profile)) return; this.data.profiles = { ...DEFAULTS.profiles, ...(this.data.profiles || {}), [profile]: String(id || '') }; if (this.data.activeProfile === profile) this.data.voiceId = String(id || ''); this._save(); }
@@ -38,7 +43,7 @@ export class VoiceSettings {
   // Body fields for the ElevenLabs endpoint. Lower stability + some style = more expressive delivery (supported by the provider).
   elevenBody(text) {
     const b = { text, speed: this.speed };
-    if (this.data.voiceId) b.voice_id = this.data.voiceId;
+    if (this.voiceId) b.voice_id = this.voiceId;
     if (this.data.expressiveness != null) {
       b.stability = +(0.75 - 0.5 * this.data.expressiveness).toFixed(2);
       b.style = +(0.6 * this.data.expressiveness).toFixed(2);
