@@ -11,7 +11,8 @@ export class GeminiLiveVoiceSession {
     WebSocketImpl = (typeof WebSocket !== 'undefined' ? WebSocket : null),
     mediaDevices = (typeof navigator !== 'undefined' ? navigator.mediaDevices : null),
     AudioContextImpl = (typeof AudioContext !== 'undefined' ? AudioContext : null),
-    audioManager = null
+    audioManager = null,
+    thinkingTimeoutMs = 20000
   } = {}) {
     this.apiBase = apiBase;
     this.lang = lang;
@@ -45,6 +46,10 @@ export class GeminiLiveVoiceSession {
     this.nextPlayTime = 0;
     this.playing = new Set();
     this.assistantDraft = '';
+    this.thinkingTimeoutMs = thinkingTimeoutMs;
+    this._thinkingTimer = null;
+    this._frameChain = Promise.resolve();
+    this._resetDiagnostics();
     this._visibility = () => { if (document.visibilityState === 'hidden') this.stop('background'); };
     this._pagehide = () => this.stop('pagehide');
     this._unlockOutput = async () => {
@@ -62,8 +67,65 @@ export class GeminiLiveVoiceSession {
     if (typeof window !== 'undefined') window.addEventListener('pagehide', this._pagehide);
   }
 
-  _status(value) { try { this.onStatus(value); } catch {} }
-  _error(error) { try { this.onError(error); } catch {} }
+  // Safe diagnostics: event types, counters, timestamps and sanitized error categories only.
+  // Never audio, transcripts, base64 payloads, URLs or credentials.
+  _resetDiagnostics() {
+    this.diag = {
+      startedAt: 0, setupCompleteAt: 0, lastServerFrameAt: 0, lastAudioInAt: 0,
+      framesIn: 0, parseErrors: 0, audioChunksSent: 0, audioChunksReceived: 0,
+      turnsCompleted: 0, interruptions: 0, thinkingTimeouts: 0, closeCode: null,
+      lastError: '', states: []
+    };
+  }
+
+  getDiagnostics() { return JSON.parse(JSON.stringify(this.diag)); }
+
+  _note(state) {
+    const states = this.diag.states;
+    states.push({ s: state, t: Date.now() });
+    if (states.length > 40) states.shift();
+  }
+
+  _clearThinkingTimer() {
+    if (this._thinkingTimer) { clearTimeout(this._thinkingTimer); this._thinkingTimer = null; }
+  }
+
+  _armThinkingTimer() {
+    this._clearThinkingTimer();
+    this._thinkingTimer = setTimeout(() => {
+      this._thinkingTimer = null;
+      if (!this.active || this.stopping) return;
+      this.diag.thinkingTimeouts++;
+      this._status('listening');
+    }, this.thinkingTimeoutMs);
+    this._thinkingTimer.unref?.();
+  }
+
+  // Gemini Live delivers JSON as binary frames (Blob in browsers). Decode asynchronously but
+  // strictly in arrival order, so Blob.text() latency can never reorder messages.
+  _enqueueFrame(data) {
+    const generation = this.generation;
+    this._frameChain = this._frameChain.then(async () => {
+      let raw;
+      try {
+        if (typeof data === 'string') raw = data;
+        else if (data && typeof data.text === 'function') raw = await data.text();
+        else if (data instanceof ArrayBuffer || ArrayBuffer.isView(data)) raw = new TextDecoder().decode(data);
+        else { this.diag.parseErrors++; return; }
+        const message = JSON.parse(raw);
+        if (message === null || typeof message !== 'object' || Array.isArray(message)) { this.diag.parseErrors++; return; }
+        if (generation !== this.generation) return;
+        this.diag.framesIn++;
+        this.diag.lastServerFrameAt = Date.now();
+        this._handleMessage(message);
+      } catch {
+        this.diag.parseErrors++;
+      }
+    });
+  }
+
+  _status(value) { this._note(value); try { this.onStatus(value); } catch {} }
+  _error(error) { this.diag.lastError = String(error?.message || 'error').replace(/[A-Za-z0-9+/=]{40,}/g, '[data]').slice(0, 120); try { this.onError(error); } catch {} }
 
   _socketUrl() {
     const base = new URL(this.apiBase);
@@ -170,6 +232,8 @@ export class GeminiLiveVoiceSession {
     this.connecting = true;
     const generation = ++this.generation;
     const current = () => generation === this.generation && !this.stopping;
+    this._resetDiagnostics();
+    this.diag.startedAt = Date.now();
     this._status('connecting');
 
     try {
@@ -188,8 +252,9 @@ export class GeminiLiveVoiceSession {
         if (this.context.state === 'suspended') await this.context.resume();
       }
       this.ws = new this.WebSocketImpl(this._socketUrl());
-      this.ws.addEventListener('message', event => this._handleMessage(event.data));
-      this.ws.addEventListener('close', () => {
+      this.ws.addEventListener('message', event => this._enqueueFrame(event.data));
+      this.ws.addEventListener('close', event => {
+        this.diag.closeCode = Number.isInteger(event?.code) ? event.code : null;
         if (!this.stopping && (this.active || this.connecting)) {
           const wasConnecting = this.connecting;
           const wasActive = this.active;
@@ -222,6 +287,7 @@ export class GeminiLiveVoiceSession {
         }
       });
       await setupReady;
+      this.diag.setupCompleteAt = Date.now();
       if (!current()) throw new Error('Gemini Live startup was cancelled.');
 
       this._startMicrophone();
@@ -254,9 +320,9 @@ export class GeminiLiveVoiceSession {
       joined.set(this.pendingPcm);
       joined.set(pcm, this.pendingPcm.length);
       let offset = 0;
-      while (offset + 320 <= joined.length) {
-        this._sendAudio(joined.subarray(offset, offset + 320));
-        offset += 320;
+      while (offset + 640 <= joined.length) {
+        this._sendAudio(joined.subarray(offset, offset + 640));
+        offset += 640;
       }
       this.pendingPcm = joined.slice(offset);
     };
@@ -308,7 +374,7 @@ export class GeminiLiveVoiceSession {
     for (let i = 0; i < samples.length; i++) view.setInt16(i * 2, samples[i], true);
     let binary = '';
     for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
-    this._send({ realtimeInput: { audio: { data: btoa(binary), mimeType: 'audio/pcm;rate=16000' } } });
+    if (this._send({ realtimeInput: { audio: { data: btoa(binary), mimeType: 'audio/pcm;rate=16000' } } })) this.diag.audioChunksSent++;
   }
 
   _ensureOutputElement() {
@@ -386,9 +452,9 @@ export class GeminiLiveVoiceSession {
     this._finishOutputIfReady();
   }
 
-  _handleMessage(raw) {
-    let message;
-    try { message = JSON.parse(raw); } catch { return; }
+  _handleMessage(message) {
+    if (typeof message === 'string') { try { message = JSON.parse(message); } catch { this.diag.parseErrors++; return; } }
+    if (!message || typeof message !== 'object') return;
     if (message.error) {
       const error = new Error(message.error.message || 'Gemini Live error.');
       if (this.active && !this.stopping) {
@@ -405,12 +471,15 @@ export class GeminiLiveVoiceSession {
     if (!content) return;
 
     if (content.interrupted) {
+      this.diag.interruptions++;
+      this._clearThinkingTimer();
       this._stopPlayback();
       this._status('listening');
     }
     if (content.inputTranscription?.text) {
       this.onTranscript('user', content.inputTranscription.text);
       this._status('thinking');
+      this._armThinkingTimer();
     }
     if (content.outputTranscription?.text) {
       this.assistantDraft += content.outputTranscription.text;
@@ -419,6 +488,9 @@ export class GeminiLiveVoiceSession {
     for (const part of content.modelTurn?.parts || []) {
       const data = part.inlineData || part.inline_data;
       if (data?.data && String(data.mimeType || data.mime_type || '').startsWith('audio/pcm')) {
+        this.diag.audioChunksReceived++;
+        this.diag.lastAudioInAt = Date.now();
+        this._clearThinkingTimer();
         this._playAudio(data.data);
       }
       if (part.text && !content.outputTranscription?.text) {
@@ -427,6 +499,8 @@ export class GeminiLiveVoiceSession {
       }
     }
     if (content.turnComplete) {
+      this.diag.turnsCompleted++;
+      this._clearThinkingTimer();
       if (this.assistantDraft.trim()) this.onTranscript('assistant', this.assistantDraft.trim());
       this.assistantDraft = '';
       this.turnFinished = true;
@@ -443,6 +517,7 @@ export class GeminiLiveVoiceSession {
 
   async _dispose() {
     this.active = false;
+    this._clearThinkingTimer();
     try { if (this.processor) this.processor.disconnect(); } catch {}
     if (this.processor) this.processor.onaudioprocess = null;
     try { this.source?.disconnect(); } catch {}

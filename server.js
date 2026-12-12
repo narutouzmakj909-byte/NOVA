@@ -7,6 +7,9 @@ const cors = require("cors");
 const { createRouter, DEFAULT_MODELS, PROVIDER_ORDER } = require("./lib/providers");
 const { validateChat, validateText, clamp } = require("./lib/validate");
 const { rateLimit } = require("./lib/ratelimit");
+const { streamChatToSse } = require("./lib/sse-chat");
+const { denyBackupFiles } = require("./lib/static-guard");
+const registry = require("./lib/registry");
 
 const app = express();
 app.disable("x-powered-by");
@@ -21,7 +24,8 @@ const keys = {
   claude: process.env.CLAUDE_API_KEY,
   gemini: process.env.GEMINI_API_KEY,
   deepseek: process.env.DEEPSEEK_API_KEY,
-  groq: process.env.GROQ_API_KEY
+  groq: process.env.GROQ_API_KEY,
+  apinex: process.env.APINEX_API_KEY
 };
 
 const log = o => console.log(JSON.stringify({ t: new Date().toISOString(), ...o })); // never includes keys or message text
@@ -57,6 +61,8 @@ const testLimit = rateLimit({ windowMs: 60000, max: 8 });
 const realtimeLimit = rateLimit({ windowMs: 60000, max: 10 });
 
 const safeFail = (res, status, error) => res.status(status).json({ error });
+// Effective fallback policy: "auto" always falls back; an explicitly selected provider only when opted in.
+const explicitFallbackEnabled = () => process.env.NOVA_ALLOW_FALLBACK === "1";
 const bodyOf = req => (req.body && typeof req.body === "object" ? req.body : {});
 
 // ---------- STATUS (booleans only, never secrets) ----------
@@ -64,12 +70,15 @@ app.get("/api/status", (req, res) => {
   res.json({
     providers: Object.fromEntries(Object.entries(keys).map(([k, v]) => [k, !!v])),
     defaultModels: DEFAULT_MODELS,
-    fallback: true,
+    fallback: explicitFallbackEnabled(), // effective: fallback for an explicitly selected provider
+    fallbackPolicy: { auto: true, explicitProvider: explicitFallbackEnabled(), envFlag: "NOVA_ALLOW_FALLBACK" },
+    streaming: true,
     tts: !!process.env.ELEVENLABS_API_KEY && !!process.env.ELEVENLABS_VOICE_ID,
     somaliTts: true,
     search: !!process.env.TAVILY_API_KEY,
     // 2.0 additions (additive; old clients ignore them)
-    version: "2.0.0",
+    version: "3.0.0",
+    registry: registry.describe({ keys, allowExplicitFallback: explicitFallbackEnabled() }).policy,
     health: router.stats, // counts/latency only; "connected" means a real request succeeded, see POST /api/test
     realtimeProviders: {
       gemini: !!process.env.GEMINI_API_KEY,
@@ -79,13 +88,24 @@ app.get("/api/status", (req, res) => {
   });
 });
 
-// ---------- AI CHAT WITH AUTOMATIC FALLBACK ----------
-app.post("/api/chat", chatLimit, async (req, res) => {
-  const v = validateChat(bodyOf(req));
-  if (v.error) return safeFail(res, 400, v.error);
-  const { messages, provider, model, lang, memory, search } = v.value;
+// ---------- PROVIDER / MODEL REGISTRY (booleans and metadata only, never secrets) ----------
+app.get("/api/models", (req, res) => {
+  const sel = typeof req.query.provider === "string" && (req.query.provider === "auto" || registry.PROVIDER_ORDER.includes(req.query.provider)) ? req.query.provider : "auto";
+  res.json(registry.describe({ keys, allowExplicitFallback: explicitFallbackEnabled(), selected: sel }));
+});
 
-  const system = `You are NOVA, an advanced, professional and friendly AI assistant.
+// APInex catalog proxy: returns only models currently listed as daily-free chat models.
+// The upstream key is used server-side and is never returned to the browser.
+app.get("/api/apinex/models", async (req, res) => {
+  if (!keys.apinex) return safeFail(res, 503, "APInex is not configured.");
+  const result = await router.listApinexFreeModels({ force: req.query?.refresh === "1" });
+  if (!result.available) return res.status(result.reason === "free_allowance_exhausted" ? 429 : 503).json({
+    available: false, models: [], reason: result.reason || "no_free_chat_models"
+  });
+  res.json({ available: true, models: result.models, count: result.models.length, cached: !!result.cached });
+});
+
+const buildSystem = ({ lang, memory, search }) => `You are NOVA, an advanced, professional and friendly AI assistant.
 
 PERSONALITY:
 - Be natural, warm, open-minded, confident and conversational.
@@ -127,17 +147,40 @@ SAFETY:
 User memory: ${memory.join("\n")}
 Search information: ${JSON.stringify(search)}`;
 
+// ---------- AI CHAT WITH AUTOMATIC FALLBACK ----------
+app.post("/api/chat", chatLimit, async (req, res) => {
+  const v = validateChat(bodyOf(req));
+  if (v.error) return safeFail(res, 400, v.error);
+  const { messages, provider, model, lang, memory, search } = v.value;
+
+  const system = buildSystem({ lang, memory, search });
+
   try {
-    const out = await router.chat({ messages, system, provider, model });
+    const ctl = new AbortController(); // client disconnect cancels the provider request
+    const onClose = () => { if (!res.writableEnded) ctl.abort(); };
+    if (typeof res.on === "function") res.on("close", onClose);
+    let out;
+    try { out = await router.chat({ messages, system, provider, model, allowFallback: explicitFallbackEnabled(), signal: ctl.signal }); }
+    finally { if (typeof res.removeListener === "function") res.removeListener("close", onClose); }
     log({ evt: "chat", provider: out.provider, fallback: out.fallback, ms: out.latencyMs });
     return res.json({ text: out.text, provider: out.provider, model: out.model, fallback: out.fallback, requestedProvider: provider });
   } catch (e) {
+    if (e && e.code === "cancelled") return log({ evt: "chat_cancelled" }); // client went away
     log({ evt: "chat_failed", failures: e.failures });
     return res.status(503).json({
       error: "Dhammaan AI providers way fashilmeen ama API keys-koodu ma jiraan.",
       details: e.failures || []
     });
   }
+});
+
+// ---------- STREAMING CHAT (SSE). Same validation, system prompt and fallback policy as /api/chat ----------
+app.post("/api/chat/stream", chatLimit, async (req, res) => {
+  const v = validateChat(bodyOf(req));
+  if (v.error) return safeFail(res, 400, v.error);
+  const { messages, provider, model, lang, memory, search } = v.value;
+  const system = buildSystem({ lang, memory, search });
+  await streamChatToSse({ req, res, router, input: { messages, provider, model }, system, allowFallback: explicitFallbackEnabled(), log });
 });
 
 // ---------- ELEVENLABS TTS ----------
@@ -336,7 +379,7 @@ for (const f of PUBLIC_FILES) {
   });
 }
 for (const dir of ["src", "vendor", "assets"]) {
-  app.use("/" + dir, express.static(path.join(ROOT, dir), { dotfiles: "deny", index: false, fallthrough: true }));
+  app.use("/" + dir, denyBackupFiles, express.static(path.join(ROOT, dir), { dotfiles: "deny", index: false, fallthrough: true }));
 }
 
 app.use("/api", (req, res) => safeFail(res, 404, "Route not found."));

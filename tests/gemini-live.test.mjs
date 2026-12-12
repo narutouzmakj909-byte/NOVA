@@ -89,9 +89,10 @@ test('Gemini Live converts mic audio to 16kHz PCM chunks and cleans up on stop',
       inputBuffer: { getChannelData: () => new Float32Array(640).fill(0.15) }
     });
     const audioMessages = FakeBrowserSocket.last.sent.filter(x => x.realtimeInput?.audio);
-    assert.equal(audioMessages.length, 2);
+    // 640 input samples at 16 kHz = one 40 ms chunk (Live API accepts 20-100 ms chunks).
+    assert.equal(audioMessages.length, 1);
     assert.equal(audioMessages[0].realtimeInput.audio.mimeType, 'audio/pcm;rate=16000');
-    assert.equal(atob(audioMessages[0].realtimeInput.audio.data).length, 640);
+    assert.equal(atob(audioMessages[0].realtimeInput.audio.data).length, 1280);
 
     session._handleMessage(JSON.stringify({
       serverContent: {
@@ -378,4 +379,25 @@ test('Gemini Live start does not race an active stop operation', async () => {
   assert.equal(session.ws, null);
   session.stopping = false;
   session.destroy();
+});
+
+test('Gemini Live proxy relays upstream binary JSON frames to the client as text frames', async () => {
+  const server = new EventEmitter();
+  const wss = attachGeminiLiveProxy(server, {
+    WebSocket: FakeUpstream, WebSocketServer: FakeWSS, apiKey: 'test-server-only-key',
+    model: 'gemini-3.8-live', allowedOrigins: new Set(['https://nova.example'])
+  });
+  server.emit('upgrade', { url: '/api/gemini/live', headers: { origin: 'https://nova.example' }, socket: { remoteAddress: '192.0.2.9' } },
+    { destroyed: false, end() {}, destroy() {} }, Buffer.alloc(0));
+  await new Promise(resolve => setImmediate(resolve));
+  const client = wss.client;
+  client.emit('message', Buffer.from(JSON.stringify({ setup: {} })), false);
+  FakeUpstream.last.emit('message', Buffer.from(JSON.stringify({ setupComplete: {} })), true);
+  FakeUpstream.last.emit('message', Buffer.from(JSON.stringify({ serverContent: { turnComplete: true } })), true);
+  assert.equal(client.sent.length, 2);
+  for (const frame of client.sent) {
+    assert.equal(typeof frame, 'string');
+    assert.doesNotThrow(() => JSON.parse(frame));
+  }
+  client.close();
 });

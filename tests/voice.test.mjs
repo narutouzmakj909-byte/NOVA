@@ -14,13 +14,32 @@ test('text is split into sentence-safe chunks', () => {
   assert.deepEqual(splitText('One.'), ['One.']);
 });
 
-test('settings: defaults are identical to NOVA 1.x (no extra provider fields), expressiveness maps to supported fields only', () => {
+test('settings: selected Voice Switch presets are defaults and expressiveness maps to supported fields only', () => {
   const s = new VoiceSettings({ bridge: mkBridge({ speed: 1, vol: 1, ttsProvider: 'elevenlabs' }), storage: mem() });
-  assert.deepEqual(s.elevenBody('hi'), { text: 'hi', speed: 1 });
+  assert.deepEqual(s.profiles, {
+    nova: 'UiDW9qKjB9LaJDdoINsZ',
+    luna: 'uyVNoMrnUku1dZyVEXwD',
+    kael: 'MnXpgT0t34GbXS2z7PH2'
+  });
+  assert.deepEqual(s.elevenBody('hi'), { text: 'hi', speed: 1, voice_id: 'UiDW9qKjB9LaJDdoINsZ' });
   s.setExpressiveness(1); s.setVoice('abc1234567890');
   const b = s.elevenBody('hi'); assert.equal(b.stability, 0.25); assert.equal(b.style, 0.6); assert.equal(b.voice_id, 'abc1234567890');
   s.setExpressiveness(null); assert.ok(!('stability' in s.elevenBody('x')));
   s.setSpeed(5); assert.equal(s.speed, 1.2);
+});
+
+test('voice switch: supplied IDs survive reload and are used for each profile by default', () => {
+  const storage = mem();
+  const bridge = mkBridge({ speed: 1, vol: 1, ttsProvider: 'elevenlabs' });
+  const first = new VoiceSettings({ bridge, storage });
+  assert.equal(first.voiceId, 'UiDW9qKjB9LaJDdoINsZ');
+  first.selectProfile('luna');
+  assert.equal(first.voiceId, 'uyVNoMrnUku1dZyVEXwD');
+  first.selectProfile('kael');
+  assert.equal(first.voiceId, 'MnXpgT0t34GbXS2z7PH2');
+  const restored = new VoiceSettings({ bridge, storage });
+  assert.equal(restored.activeProfile, 'kael');
+  assert.equal(restored.voiceId, 'MnXpgT0t34GbXS2z7PH2');
 });
 
 function harness(cfg = { speed: 1, vol: 1, ttsProvider: 'elevenlabs' }, fetchImpl) {
@@ -33,6 +52,23 @@ function harness(cfg = { speed: 1, vol: 1, ttsProvider: 'elevenlabs' }, fetchImp
   const eng = new VoiceEngine({ bridge: mkBridge(cfg), settings, audio, fetchImpl: fetchImpl || (async (u, i) => { urls.push({ u, body: JSON.parse(i.body) }); return { ok: true, blob: async () => new Blob(['x']) }; }) });
   return { eng, urls, played, settings, get stopped() { return stopped; } };
 }
+
+test('voice switch: three independent voice slots persist and active selection changes the request voice', () => {
+  const storage = mem();
+  const s = new VoiceSettings({ bridge: mkBridge({ speed: 1, vol: 1, ttsProvider: 'elevenlabs' }), storage });
+  s.setProfileVoice('nova', 'female-one');
+  s.setProfileVoice('luna', 'female-two');
+  s.setProfileVoice('kael', 'male-one');
+  assert.deepEqual(s.profiles, { nova: 'female-one', luna: 'female-two', kael: 'male-one' });
+  assert.equal(s.voiceId, 'female-one');
+  assert.equal(s.selectProfile('luna'), true);
+  assert.equal(s.voiceId, 'female-two');
+  assert.equal(s.elevenBody('Salaan').voice_id, 'female-two');
+  const restored = new VoiceSettings({ bridge: mkBridge({ speed: 1, vol: 1, ttsProvider: 'elevenlabs' }), storage });
+  assert.equal(restored.activeProfile, 'luna');
+  assert.equal(restored.voiceId, 'female-two');
+  assert.equal(restored.selectProfile('unknown'), false);
+});
 
 test('engine: speaks chunks in order, prefetches, exposes audio to lip sync, status goes loading->speaking->idle', async () => {
   const h = harness(); const states = []; h.eng.on(s => states.push(s.status));

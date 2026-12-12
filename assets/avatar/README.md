@@ -1,6 +1,6 @@
 # NOVA avatar model
 
-`nova.vrm` — the bundled 3D character (VRM 0.x, UniVRM 0.44, 14.2 MB, 27,002 triangles, 28 textures,
+`nova.vrm` — the bundled 3D character (VRM 0.x, UniVRM 0.44, 7.2 MB (optimized from the 14.2 MB original, kept in `source-assets/avatar/nova.original.vrm`; textures >1024 px downsized, thumbnail 2048→256 px, geometry/rig/VRM metadata byte-identical in JSON; rebuild with `python3 tools/optimize-vrm.py`), 27,002 triangles, 28 textures,
 54 humanoid bones, 18 spring-bone groups for hair/clothes).
 
 - Author (from the file's metadata): VRoid Project (ヴィータ / "Vita"). Selected by the project owner as VRoid Hub "AvatarSample_3";

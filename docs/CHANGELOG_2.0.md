@@ -6,3 +6,7 @@ Changed index.html in 5 places: `setState` event, `stopSpeech`, `speakAll` deleg
 
 ## Update 2
 Voice input: `SpeechRecognition.js` is now the real microphone path (web + Android native plugin). Runtime: renderer frame-error containment, automatic quality downgrade on slow devices, model triangle/texture budget warnings, error capture + "Copy diagnostics". Build: lockfile checker, strict vendoring, APK content verification, microphone permission step, e2e smoke test (unrun), `check:lock` script, speech + local-notification plugins declared as dependencies.
+
+## 2026-12-10 streaming and hardening pass
+- Gemini Live: Blob frame fix, watchdog, diagnostics. Providers: streaming + AbortController cancellation, opt-in fallback, `/api/chat/stream`.
+- Android: microphone/notification permissions, allowBackup off, assets synced. Dev backup files excluded from www/.

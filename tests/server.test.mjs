@@ -10,7 +10,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const Module = require('module'); const orig = Module._resolveFilename;
 const stubs = { express: 'express-stub.cjs', cors: 'cors-stub.cjs', dotenv: 'dotenv-stub.cjs' };
 Module._resolveFilename = function (req, ...a) { return stubs[req] ? path.join(here, 'helpers', stubs[req]) : orig.call(this, req, ...a); };
-Object.assign(process.env, { OPENROUTER_API_KEY: 'SECRET-or', GROQ_API_KEY: 'SECRET-groq', ELEVENLABS_API_KEY: 'SECRET-el', ELEVENLABS_VOICE_ID: 'defaultVoice1234', ELEVENLABS_VOICES: 'otherVoice56789:Soft', TAVILY_API_KEY: 'SECRET-tv' });
+Object.assign(process.env, { OPENROUTER_API_KEY: 'SECRET-or', GROQ_API_KEY: 'SECRET-groq', APINEX_API_KEY: 'SECRET-apinex', ELEVENLABS_API_KEY: 'SECRET-el', ELEVENLABS_VOICE_ID: 'defaultVoice1234', ELEVENLABS_VOICES: 'otherVoice56789:Soft', TAVILY_API_KEY: 'SECRET-tv' });
 const { app } = require('../server.js');
 Module._resolveFilename = orig;
 
@@ -24,12 +24,30 @@ const chatBody = { messages: [{ role: 'user', content: 'hi' }], provider: 'openr
 test('GET /api/status: original fields kept, booleans only, no secret values anywhere', async () => {
   const r = await call('GET', '/api/status');
   assert.equal(r.code, 200); const b = r.body;
-  assert.deepEqual(Object.keys(b.providers), ['openrouter', 'openai', 'claude', 'gemini', 'deepseek', 'groq']);
-  assert.equal(b.providers.openrouter, true); assert.equal(b.providers.claude, false);
-  assert.equal(b.tts, true); assert.equal(b.somaliTts, true); assert.equal(b.search, true); assert.equal(b.fallback, true); assert.ok(b.defaultModels.groq);
+  assert.deepEqual(Object.keys(b.providers), ['openrouter', 'openai', 'claude', 'gemini', 'deepseek', 'groq', 'apinex']);
+  assert.equal(b.providers.openrouter, true); assert.equal(b.providers.claude, false); assert.equal(b.providers.apinex, true);
+  assert.equal(b.tts, true); assert.equal(b.somaliTts, true); assert.equal(b.search, true); assert.equal(b.fallback, false); assert.deepEqual(b.fallbackPolicy, { auto: true, explicitProvider: false, envFlag: 'NOVA_ALLOW_FALLBACK' }); assert.equal(b.streaming, true); assert.ok(b.defaultModels.groq);
   assert.deepEqual(b.realtimeProviders, { gemini: !!process.env.GEMINI_API_KEY, openai: !!process.env.OPENAI_API_KEY });
   assert.equal(b.geminiLiveModel, process.env.GEMINI_LIVE_MODEL || 'gemini-3.8-live');
   assert.ok(!JSON.stringify(b).includes('SECRET'));
+});
+
+
+test('GET /api/apinex/models exposes only free eligible chat models and never the API key', async () => {
+  mockFetch(url => {
+    if (url.endsWith('/models')) return jsonRes({ data: [
+      { id: 'free/gpt-6-luna', name: 'Free GPT', allowFree: true },
+      { id: 'free/claude-opus-4.6', name: 'Subscription Claude', allowFree: false },
+      { id: 'paid/gpt-6.1-sol', name: 'Paid GPT' },
+      { id: 'free/jev-1.13', name: 'Decision model' }
+    ] });
+    if (url.endsWith('/subscription')) return jsonRes({ allowed: true, tokens_remaining: 1000 });
+    throw new Error('unexpected upstream request');
+  });
+  const r = await call('GET', '/api/apinex/models');
+  assert.equal(r.code, 200);
+  assert.deepEqual(r.body.models.map(m => m.id), ['free/gpt-6-luna']);
+  assert.ok(!JSON.stringify(r.body).includes('SECRET-apinex'));
 });
 
 test('POST /api/chat: validation, success shape, fallback to next provider with a key', async () => {
@@ -37,7 +55,7 @@ test('POST /api/chat: validation, success shape, fallback to next provider with 
   assert.equal((await call('POST', '/api/chat', { ...chatBody, provider: 'nope' })).code, 400);
   let urls = [];
   mockFetch(url => { urls.push(url); return url.includes('openrouter') ? jsonRes({ error: {} }, 401) : jsonRes({ choices: [{ message: { content: 'hello from groq' } }] }); });
-  const r = await call('POST', '/api/chat', chatBody);
+  const r = await call('POST', '/api/chat', { ...chatBody, provider: 'auto' });
   assert.equal(r.code, 200); assert.deepEqual(Object.keys(r.body).sort(), ['fallback', 'model', 'provider', 'requestedProvider', 'text']);
   assert.equal(r.body.provider, 'groq'); assert.equal(r.body.fallback, true); assert.equal(r.body.text, 'hello from groq');
   assert.ok(!urls.some(u => u.includes('openai.com')), 'providers without keys are never called');
@@ -102,4 +120,30 @@ test('security headers present and rate limit enforced on /api/test', async () =
   mockFetch(() => jsonRes({ choices: [{ message: { content: 'ok' } }] }));
   let last; for (let i = 0; i < 10; i++) last = await app.handle({ method: 'POST', path: '/api/test', body: { provider: 'groq' }, ip: '5.5.5.5' });
   assert.equal(last.code, 429); assert.ok(last.headers['Retry-After']);
+});
+
+test('POST /api/chat/stream: validates like /api/chat and rejects bad providers before any streaming starts', async () => {
+  assert.equal((await call('POST', '/api/chat/stream', undefined)).code, 400);
+  assert.equal((await call('POST', '/api/chat/stream', { ...chatBody, provider: 'nope' })).code, 400);
+  assert.equal((await call('POST', '/api/chat/stream', { provider: 'openrouter', messages: [] })).code, 400);
+});
+
+test('GET /api/status reports the effective fallback policy and follows NOVA_ALLOW_FALLBACK', async () => {
+  const before = process.env.NOVA_ALLOW_FALLBACK;
+  try {
+    process.env.NOVA_ALLOW_FALLBACK = '1';
+    let b = (await call('GET', '/api/status')).body;
+    assert.equal(b.fallback, true); assert.equal(b.fallbackPolicy.explicitProvider, true); assert.equal(b.fallbackPolicy.auto, true);
+    delete process.env.NOVA_ALLOW_FALLBACK;
+    b = (await call('GET', '/api/status')).body;
+    assert.equal(b.fallback, false); assert.equal(b.fallbackPolicy.explicitProvider, false);
+  } finally { if (before === undefined) delete process.env.NOVA_ALLOW_FALLBACK; else process.env.NOVA_ALLOW_FALLBACK = before; }
+});
+
+test('POST /api/chat with an explicitly selected provider never calls another provider when it fails', async () => {
+  const urls = [];
+  mockFetch(url => { urls.push(url); return jsonRes({ error: {} }, 401); });
+  const r = await call('POST', '/api/chat', chatBody);
+  assert.equal(r.code, 503);
+  assert.ok(urls.length >= 1 && urls.every(u => u.includes('openrouter')));
 });

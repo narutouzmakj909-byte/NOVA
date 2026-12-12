@@ -47,14 +47,24 @@ jobs:
       - name: Syntax checks
         run: npm run check
 
-      - name: Run tests
-        run: npm test
-
       - name: Prepare NOVA web files (app, modules, vendor libs, avatar assets)
         run: npm run build:www
 
       - name: Add Android
         run: npx cap add android
+
+      - name: Install NOVA native Android sources
+        run: |
+          mkdir -p android/app/src/main/java/com/nova/ai
+          mkdir -p android/app/src/main/res/xml
+          cp native/android/java/com/nova/ai/*.java android/app/src/main/java/com/nova/ai/
+          cp native/android/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
+          cp native/android/res/xml/file_paths.xml android/app/src/main/res/xml/file_paths.xml
+          test -f android/app/src/main/java/com/nova/ai/NovaAlarmPlugin.java
+          test -f android/app/src/main/java/com/nova/ai/NovaAlarmScheduler.java
+          grep -q 'registerPlugin(NovaAlarmPlugin.class)' android/app/src/main/java/com/nova/ai/MainActivity.java
+          grep -q 'SCHEDULE_EXACT_ALARM' android/app/src/main/AndroidManifest.xml
+          echo "NOVA native alarm sources installed and verified."
 
       - name: Allow microphone (native speech recognition)
         run: |
@@ -64,6 +74,9 @@ jobs:
 
       - name: Sync Android
         run: npx cap sync android
+
+      - name: Run tests
+        run: npm test
 
       - name: Build APK
         working-directory: android
@@ -77,10 +90,16 @@ jobs:
           for f in assets/public/index.html assets/public/src/nova2/bootstrap.js assets/public/src/avatar/AvatarController.js assets/public/src/voice/SpeechRecognition.js assets/public/vendor/three/build/three.module.min.js assets/public/vendor/three-vrm/lib/three-vrm.module.min.js assets/public/assets/avatar/nova.vrm assets/public/src/avatar/framing.js assets/public/src/avatar/AvatarRenderer.js assets/public/src/avatar/AvatarLoader.js assets/public/src/avatar/AnimationController.js assets/public/src/avatar/ExpressionController.js assets/public/src/avatar/LipSyncController.js; do
             grep -q "$f" apk-contents.txt || { echo "MISSING in APK: $f"; exit 1; }
           done
-          # the real character must be the exact 14,198,800-byte VRM, not a stub or a different file
+          # Verify the APK contains the exact current project avatar.
+          VRM_EXPECTED=$(wc -c < assets/avatar/nova.vrm | tr -d ' ')
           VRM_SIZE=$(awk '/assets\/public\/assets\/avatar\/nova.vrm/{print $1}' apk-contents.txt)
-          [ "$VRM_SIZE" = "14198800" ] || { echo "nova.vrm in APK is $VRM_SIZE bytes, expected 14198800"; exit 1; }
-          echo "APK contains nova.vrm ($VRM_SIZE bytes)"
+          [ "$VRM_SIZE" = "$VRM_EXPECTED" ] || { echo "nova.vrm in APK is $VRM_SIZE bytes, expected $VRM_EXPECTED"; exit 1; }
+
+          SOURCE_VRM_SHA=$(sha256sum assets/avatar/nova.vrm | awk '{print $1}')
+          APK_VRM_SHA=$(unzip -p "$APK" assets/public/assets/avatar/nova.vrm | sha256sum | awk '{print $1}')
+          [ "$APK_VRM_SHA" = "$SOURCE_VRM_SHA" ] || { echo "Avatar SHA-256 mismatch"; exit 1; }
+
+          echo "APK avatar verified: $VRM_SIZE bytes; SHA-256 matches source."
           if grep -qE "assets/public/(server\.js|\.env)" apk-contents.txt; then echo "backend files leaked into APK"; exit 1; fi
 
       - name: Upload APK

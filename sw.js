@@ -2,7 +2,7 @@
 // API calls are never cached. The bundled avatar model is cached once (cache-first) in its own versioned cache;
 // bump AVATAR_CACHE when assets/avatar/nova.vrm is replaced.
 const CACHE = "nova-v2";
-const AVATAR_CACHE = "nova-avatar-v1";
+const AVATAR_CACHE = "nova-avatar-v2";
 const SHELL = ["/", "/manifest.json", "/nova-icon.svg", "/src/nova2/bootstrap.js"];
 
 self.addEventListener("install", e => {

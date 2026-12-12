@@ -92,7 +92,12 @@ body.avatar-live #coreStage{background:transparent;pointer-events:none;min-heigh
   <div class="row"><label><input type="checkbox" id="n2mute"> Mute NOVA's voice</label><button id="n2stop">Stop speaking</button></div>
   <div class="row"><span>Speed</span><input type="range" id="n2speed" min="0.7" max="1.2" step="0.05"></div>
   <div class="row" id="n2exprow"><span>Expressiveness</span><input type="range" id="n2expr" min="0" max="1" step="0.05"><button id="n2exprst">Default</button></div>
-  <div class="row" id="n2voicerow" hidden><span>Voice</span><select id="n2voice"></select></div>
+  <div class="note">Voice Switch · Your three selected ElevenLabs voices are saved here. Switch profiles at any time.</div>
+  <div class="row"><label for="n2profile">Active voice</label><select id="n2profile"><option value="nova">NOVA · Kurumin (female)</option><option value="luna">LUNA · Anna Kim (female)</option><option value="kael">KAEL · Alan (male)</option></select></div>
+  <div class="row"><label for="n2voice-nova">NOVA · Kurumin (female)</label><select id="n2voice-nova"><option value="">Choose voice…</option></select></div>
+  <div class="row"><label for="n2voice-luna">LUNA · Anna Kim (female)</label><select id="n2voice-luna"><option value="">Choose voice…</option></select></div>
+  <div class="row"><label for="n2voice-kael">KAEL · Alan (male)</label><select id="n2voice-kael"><option value="">Choose voice…</option></select></div>
+  <div class="note" id="n2switchnote" role="status" aria-live="polite"></div>
   <div class="note" id="n2vnote"></div></div>
 </div>`;
     stage.insertAdjacentElement('afterend', d);
@@ -151,7 +156,26 @@ body.avatar-live #coreStage{background:transparent;pointer-events:none;min-heigh
       $('#n2vnote').textContent = c.expressiveness ? 'Expressiveness lowers voice stability and adds style (supported by ElevenLabs). Emotion tags are not supported by the voice providers.' : 'The Somali voice provider has no speed, voice or expression controls.';
     };
     caps(); panelObserve(caps);
-    ve.listVoices().then(v => { if (v.length > 1) { $('#n2voicerow').hidden = false; $('#n2voice').innerHTML = v.map(x => `<option value="${esc(x.id)}">${esc(x.label)}</option>`).join(''); $('#n2voice').value = vs.voiceId || (v.find(x => x.default) || v[0]).id; $('#n2voice').onchange = e => vs.setVoice(e.target.value); } });
+    const profileNames = { nova: 'NOVA · Kurumin (female)', luna: 'LUNA · Anna Kim (female)', kael: 'KAEL · Alan (male)' };
+    $('#n2profile').value = vs.activeProfile;
+    $('#n2profile').onchange = e => { vs.selectProfile(e.target.value); $('#n2switchnote').textContent = `${profileNames[vs.activeProfile]} is now active.`; };
+    ve.listVoices().then(v => {
+      const supplied = {
+        nova: { id: 'UiDW9qKjB9LaJDdoINsZ', label: 'NOVA · Kurumin (female)' },
+        luna: { id: 'uyVNoMrnUku1dZyVEXwD', label: 'LUNA · Anna Kim (female)' },
+        kael: { id: 'MnXpgT0t34GbXS2z7PH2', label: 'KAEL · Alan (male)' }
+      };
+      for (const profile of Object.keys(profileNames)) {
+        const select = $(`#n2voice-${profile}`);
+        const entries = [...v];
+        if (!entries.some(x => x.id === supplied[profile].id)) entries.unshift(supplied[profile]);
+        select.innerHTML = '<option value="">Choose voice…</option>' + entries.map(x => `<option value="${esc(x.id)}">${esc(x.label || x.name || x.id)}</option>`).join('');
+        select.value = vs.profiles[profile] || supplied[profile].id;
+        select.onchange = e => { vs.setProfileVoice(profile, e.target.value); if (vs.activeProfile === profile) vs.selectProfile(profile); $('#n2switchnote').textContent = e.target.value ? `${profileNames[profile]} voice saved.` : `${profileNames[profile]} voice cleared.`; };
+      }
+      $('#n2switchnote').textContent = 'Your three selected voice IDs are installed. Choose the active voice above to switch.';
+      $('#n2profile').value = vs.activeProfile;
+    });
   }
   function panelObserve(fn) { // re-evaluate capabilities when the provider setting changes
     let last = window.NOVA_BRIDGE.getCfg().ttsProvider;
