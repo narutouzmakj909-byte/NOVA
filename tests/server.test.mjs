@@ -10,7 +10,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const Module = require('module'); const orig = Module._resolveFilename;
 const stubs = { express: 'express-stub.cjs', cors: 'cors-stub.cjs', dotenv: 'dotenv-stub.cjs' };
 Module._resolveFilename = function (req, ...a) { return stubs[req] ? path.join(here, 'helpers', stubs[req]) : orig.call(this, req, ...a); };
-Object.assign(process.env, { OPENROUTER_API_KEY: 'SECRET-or', GROQ_API_KEY: 'SECRET-groq', APINEX_API_KEY: 'SECRET-apinex', ELEVENLABS_API_KEY: 'SECRET-el', ELEVENLABS_VOICE_ID: 'defaultVoice1234', ELEVENLABS_VOICES: 'defaultVoice1234:NOVA,otherVoice56789:Soft', TAVILY_API_KEY: 'SECRET-tv' });
+Object.assign(process.env, { OPENROUTER_API_KEY: 'SECRET-or', GROQ_API_KEY: 'SECRET-groq', APINEX_API_KEY: 'SECRET-apinex', ELEVENLABS_API_KEY: 'SECRET-el', ELEVENLABS_VOICE_ID: 'defaultVoice1234', ELEVENLABS_VOICES: 'defaultVoice1234:NOVA,otherVoice56789:LUNA,thirdVoice901234:KAEL', TAVILY_API_KEY: 'SECRET-tv' });
 const { app } = require('../server.js');
 Module._resolveFilename = orig;
 
@@ -86,13 +86,19 @@ test('GET /api/voices: safe account failure diagnostics, retry, and configured N
   assert.equal(novaFallback.label, 'NOVA');
   assert.equal(novaFallback.default, true);
 
-  mockFetch(() => jsonRes({ voices: [{ voice_id: 'accountVoice12345', name: 'Account Voice' }] }));
+  mockFetch(() => jsonRes({ voices: [
+    { voice_id: 'accountVoice12345', name: 'Unconfigured Account Voice' },
+    { voice_id: 'otherVoice56789', name: 'Account LUNA Name' }
+  ] }));
   const recovered = await call('GET', '/api/voices');
   assert.equal(recovered.body.source, 'account');
-  assert.ok(recovered.body.voices.some(v => v.id === 'accountVoice12345'));
-  const nova = recovered.body.voices.find(v => v.id === 'defaultVoice1234');
-  assert.equal(nova.label, 'NOVA');
-  assert.equal(nova.default, true);
+  assert.deepEqual(recovered.body.voices.map(v => v.id), [
+    'defaultVoice1234', 'otherVoice56789', 'thirdVoice901234'
+  ]);
+  assert.deepEqual(recovered.body.voices.map(v => v.label), ['NOVA', 'LUNA', 'KAEL']);
+  assert.equal(recovered.body.voices.filter(v => v.default).length, 1);
+  assert.equal(recovered.body.voices[0].default, true);
+  assert.ok(!recovered.body.voices.some(v => v.id === 'accountVoice12345'));
 });
 
 test('POST /api/tts: validation, voice allowlist, clamped settings, safe errors', async () => {
@@ -105,18 +111,20 @@ test('POST /api/tts: validation, voice allowlist, clamped settings, safe errors'
   });
   const rejected = await call('POST', '/api/tts', { text: 'hello', voice_id: 'evilVoice123456' });
   assert.equal(rejected.code, 400, 'unknown voice IDs must not silently fall back');
+  const accountRejected = await call('POST', '/api/tts', { text: 'hello', voice_id: 'accountVoice12345' });
+  assert.equal(accountRejected.code, 400, 'unconfigured account voices must be rejected');
   const r = await call('POST', '/api/tts', { text: 'hello', speed: 9, stability: 5, style: 0.4 });
   assert.equal(r.code, 200); assert.equal(r.headers['Content-Type'], 'audio/mpeg');
   assert.ok(sent.u.endsWith('/defaultVoice1234')); assert.equal(sent.body.voice_settings.speed, 1.2); assert.equal(sent.body.voice_settings.stability, 1); assert.equal(sent.body.voice_settings.style, 0.4);
   await call('POST', '/api/tts', { text: 'hello', voice_id: 'otherVoice56789' }); assert.ok(sent.u.endsWith('/otherVoice56789'));
-  await call('POST', '/api/tts', { text: 'hello', voice_id: 'accountVoice12345' }); assert.ok(sent.u.endsWith('/accountVoice12345'));
+  await call('POST', '/api/tts', { text: 'hello', voice_id: 'thirdVoice901234' }); assert.ok(sent.u.endsWith('/thirdVoice901234'));
   const legacy = await call('POST', '/api/tts', { text: 'hello' }); assert.equal(sent.body.voice_settings.stability, 0.5); assert.ok(!('style' in sent.body.voice_settings));
   mockFetch(() => ({ ok: false, status: 401, text: async () => 'SECRET-body', json: async () => ({}) }));
   const e = await call('POST', '/api/tts', { text: 'hello' }); assert.equal(e.code, 502); assert.ok(!JSON.stringify(e.body).includes('SECRET'));
   const v = await call('GET', '/api/voices');
-  assert.ok(v.body.voices.some(x => x.id === 'accountVoice12345'));
-  assert.ok(v.body.voices.some(x => x.id === 'defaultVoice1234'));
-  assert.ok(v.body.voices.some(x => x.id === 'otherVoice56789'));
+  assert.deepEqual(v.body.voices.map(x => x.id), [
+    'defaultVoice1234', 'otherVoice56789', 'thirdVoice901234'
+  ]);
 });
 
 test('POST /api/tts/somali: validation, host allowlist (SSRF guard), success', async () => {

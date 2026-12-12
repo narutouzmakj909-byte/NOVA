@@ -255,16 +255,14 @@ async function availableElevenVoices() {
         pageToken = data.next_page_token;
       }
 
-      for (const voice of fallback) {
-        const existing = found.find(v => v.id === voice.id);
-        if (existing) {
-          existing.default = !!voice.default;
-          if (voice.label !== "Default") existing.label = voice.label;
-        } else {
-          found.push(voice);
-        }
-      }
-      return { voices: found, source: "account" };
+      // Expose only configured voices, preserving their configured order.
+      const voices = fallback.map(voice => {
+        const accountVoice = found.find(item => item.id === voice.id);
+        return accountVoice
+          ? { ...accountVoice, label: voice.label, default: !!voice.default }
+          : voice;
+      });
+      return { voices, source: "account" };
     } catch (error) {
       const reason = error?.name === "TimeoutError" || error?.name === "AbortError"
         ? "request timed out"
