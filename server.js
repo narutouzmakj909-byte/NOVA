@@ -324,7 +324,33 @@ app.post("/api/tts", ttsLimit, async (req, res) => {
       body: JSON.stringify({ text: t.value, model_id: "eleven_multilingual_v2", voice_settings }),
       signal: AbortSignal.timeout(45000)
     });
-    if (!r.ok) { log({ evt: "tts_failed", status: r.status }); return safeFail(res, 502, `Voice service failed (${r.status}).`); }
+    if (!r.ok) {
+      let upstream = {};
+      try {
+        upstream = await r.json();
+      } catch {}
+
+      const d = upstream?.detail || {};
+      const detail = {
+        type: typeof d.type === "string" ? d.type.slice(0, 100) : null,
+        code: typeof d.code === "string" ? d.code.slice(0, 100) : null,
+        message: typeof d.message === "string" ? d.message.slice(0, 500) : null,
+        request_id: typeof d.request_id === "string" ? d.request_id.slice(0, 150) : null
+      };
+
+      log({
+        evt: "tts_failed",
+        status: r.status,
+        code: detail.code,
+        requestId: detail.request_id
+      });
+
+      return res.status(r.status).json({
+        error: "ElevenLabs voice request failed.",
+        provider: "elevenlabs",
+        detail
+      });
+    }
     res.set("Content-Type", "audio/mpeg");
     res.send(Buffer.from(await r.arrayBuffer()));
   } catch (e) {

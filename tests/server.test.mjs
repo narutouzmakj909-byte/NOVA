@@ -120,7 +120,7 @@ test('POST /api/tts: validation, voice allowlist, clamped settings, safe errors'
   await call('POST', '/api/tts', { text: 'hello', voice_id: 'thirdVoice901234' }); assert.ok(sent.u.endsWith('/thirdVoice901234'));
   const legacy = await call('POST', '/api/tts', { text: 'hello' }); assert.equal(sent.body.voice_settings.stability, 0.5); assert.ok(!('style' in sent.body.voice_settings));
   mockFetch(() => ({ ok: false, status: 401, text: async () => 'SECRET-body', json: async () => ({}) }));
-  const e = await call('POST', '/api/tts', { text: 'hello' }); assert.equal(e.code, 502); assert.ok(!JSON.stringify(e.body).includes('SECRET'));
+  const e = await call('POST', '/api/tts', { text: 'hello' }); assert.equal(e.code, 401); assert.ok(!JSON.stringify(e.body).includes('SECRET'));
   const v = await call('GET', '/api/voices');
   assert.deepEqual(v.body.voices.map(x => x.id), [
     'defaultVoice1234', 'otherVoice56789', 'thirdVoice901234'
