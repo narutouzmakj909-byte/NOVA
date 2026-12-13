@@ -19,6 +19,16 @@ class FakeAudioContext {
   createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
   createScriptProcessor() { return { connect() {}, disconnect() {}, onaudioprocess: null }; }
   createGain() { return { gain: { value: 1 }, connect() {}, disconnect() {} }; }
+  createAnalyser() {
+    return {
+      fftSize: 0,
+      smoothingTimeConstant: 0,
+      frequencyBinCount: 256,
+      connect() {},
+      disconnect() {},
+      getByteFrequencyData() {}
+    };
+  }
   createMediaStreamDestination() { return { stream: {} }; }
   createBuffer(_channels, length, sampleRate) {
     return { duration: length / sampleRate, getChannelData: () => new Float32Array(length) };
@@ -238,25 +248,40 @@ test('Gemini Live PCM resampling produces 16k samples from 48k input', () => {
   assert.ok(output[0] > 8000 && output[0] < 8300);
 });
 
-test('Gemini Live audio playback reuses one lip-sync audio element per response', () => {
+test('Gemini Live audio playback reuses one analyser per response for avatar lip-sync', async () => {
   const browser = installBrowser();
   const session = new GeminiLiveVoiceSession();
   session.context = new FakeAudioContext();
   const bytes = new Uint8Array(640);
   const encoded = btoa(String.fromCharCode(...bytes));
+
   try {
     session._playAudio(encoded);
-    const firstElement = session.outputElement;
+    const firstAnalyser = session.outputAnalyser;
+
     session._playAudio(encoded);
-    assert.ok(firstElement);
-    assert.equal(browser.events.length, 1, 'lip-sync receives one audio element, not one per PCM chunk');
+
+    assert.ok(firstAnalyser, 'Gemini output analyser is created');
+    assert.equal(session.outputAnalyser, firstAnalyser, 'one analyser is reused for PCM chunks');
+    assert.equal(browser.events.length, 1, 'avatar receives one analyser event per response');
+    assert.equal(browser.events[0].type, 'nova:audio');
+    assert.equal(browser.events[0].detail.analyser, firstAnalyser);
+    assert.equal(browser.events[0].detail.sampleRate, 16000);
     assert.equal(session.playing.size, 2);
-    session._handleMessage(JSON.stringify({ serverContent: { turnComplete: true } }));
+
+    session._handleMessage(JSON.stringify({
+      serverContent: { turnComplete: true }
+    }));
+
     for (const source of [...session.playing]) source.onended();
-    assert.equal(session.outputElement, null);
-    assert.equal(firstElement.removed, true);
+
+    assert.equal(session.outputAnalyser, null, 'analyser is released after playback ends');
+    assert.deepEqual(
+      browser.events.map(event => event.type),
+      ['nova:audio', 'nova:audio-ended']
+    );
   } finally {
-    session._dispose();
+    await session._dispose();
     browser.restore();
   }
 });

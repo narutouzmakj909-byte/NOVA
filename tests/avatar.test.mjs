@@ -68,3 +68,52 @@ test('lip sync keeps the mouth closed when no real audio analyser is available',
   assert.equal(lip.mode, 'none');
   assert.equal(ex.overlay.aa, undefined);
 });
+
+test('lip sync reads a Gemini analyser directly and moves the mouth', () => {
+  const vrm = fakeVrm(['a', 'i', 'u', 'e', 'o']);
+  const ex = new ExpressionController({ vrm });
+  const analyser = {
+    fftSize: 512,
+    frequencyBinCount: 256,
+    getByteFrequencyData(data) { data.fill(100); }
+  };
+  const lip = new LipSyncController({
+    audioManager: { getContext: () => ({ sampleRate: 16000 }) },
+    expressions: ex
+  });
+
+  lip.attachAnalyser(analyser, 16000);
+  assert.equal(lip.mode, 'analyser');
+  lip.update(1 / 30);
+  assert.ok(lip.mouth.aa > 0, 'mouth opening should respond to analyser data');
+  ex.update(1 / 60);
+  assert.ok(vrm.values.a > 0, 'VRM vowel expression should receive the mouth movement');
+  lip.detach();
+  assert.equal(lip.mode, 'none');
+});
+
+test('VRM 0.x mouth aliases map logical lip-sync shapes to the model vowels', () => {
+  const vrm = fakeVrm(['a', 'i', 'u', 'e', 'o', 'blink', 'joy', 'sorrow', 'fun']);
+  const ex = new ExpressionController({ vrm });
+
+  for (const name of ['aa', 'ih', 'ou', 'ee', 'oh', 'blink', 'happy', 'sad', 'relaxed']) {
+    assert.equal(ex.supports(name), true, `${name} should map to a real VRM expression`);
+  }
+
+  ex.setOverlay('aa', 0.7);
+  ex.setOverlay('ih', 0.4);
+  ex.setOverlay('ou', 0.5);
+  ex.setOverlay('ee', 0.3);
+  ex.setOverlay('oh', 0.6);
+  ex.update(1 / 60);
+
+  assert.equal(vrm.values.a, 0.7);
+  assert.equal(vrm.values.i, 0.4);
+  assert.equal(vrm.values.u, 0.5);
+  assert.equal(vrm.values.e, 0.3);
+  assert.equal(vrm.values.o, 0.6);
+
+  ex.setOverlay('aa', 0);
+  ex.update(1 / 60);
+  assert.equal(vrm.values.a, 0, 'mouth expression returns to closed');
+});

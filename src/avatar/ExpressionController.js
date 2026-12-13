@@ -13,6 +13,20 @@ const GLB_ALIASES = {
   ee: ['ee', 'E', 'viseme_E', 'Fcl_MTH_E'],
   oh: ['oh', 'O', 'viseme_O', 'Fcl_MTH_O']
 };
+// VRM 0.x preset/custom names exposed by NOVA's actual model.
+const VRM_ALIASES = {
+  happy: ['happy', 'joy'],
+  sad: ['sad', 'sorrow'],
+  relaxed: ['relaxed', 'fun'],
+  surprised: ['surprised', 'Surprised', 'surprise'],
+  angry: ['angry'],
+  blink: ['blink', 'blink_l', 'blink_r'],
+  aa: ['aa', 'a'],
+  ih: ['ih', 'i'],
+  ou: ['ou', 'u'],
+  ee: ['ee', 'e'],
+  oh: ['oh', 'o']
+};
 const EMOTIONS = ['happy', 'sad', 'relaxed', 'surprised', 'angry'];
 
 export class ExpressionController {
@@ -23,8 +37,14 @@ export class ExpressionController {
     this.speed = 7;                   // smoothing rate (1/s)
   }
   // Which logical expressions this model can actually show (used for honest status text).
+  _vrmName(name) {
+    const manager = this.vrm && this.vrm.expressionManager;
+    if (!manager) return null;
+    const aliases = VRM_ALIASES[name] || [name];
+    return aliases.find(alias => !!manager.getExpression(alias)) || null;
+  }
   supports(name) {
-    if (this.vrm && this.vrm.expressionManager) return !!this.vrm.expressionManager.getExpression(name);
+    if (this.vrm && this.vrm.expressionManager) return !!this._vrmName(name);
     return this._morphTargets(name).length > 0;
   }
   capabilities() {
@@ -45,7 +65,8 @@ export class ExpressionController {
   }
   _apply(name, v) {
     if (this.vrm && this.vrm.expressionManager) {
-      if (this.vrm.expressionManager.getExpression(name)) this.vrm.expressionManager.setValue(name, v);
+      const actualName = this._vrmName(name);
+      if (actualName) this.vrm.expressionManager.setValue(actualName, v);
       return;
     }
     for (const [mesh, idx] of this._morphTargets(name)) mesh.morphTargetInfluences[idx] = v;

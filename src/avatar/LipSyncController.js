@@ -25,6 +25,19 @@ export class LipSyncController {
     this.mouth = { aa: 0, ih: 0, ou: 0, ee: 0, oh: 0 };
     this.t = 0; this.fallbackTimer = null;
   }
+  attachAnalyser(analyser, sampleRate) {
+    this.detach();
+    if (!analyser || typeof analyser.getByteFrequencyData !== 'function') return;
+    try {
+      this.analyser = analyser;
+      this.sr = Number(sampleRate) || this.am.getContext()?.sampleRate || 44100;
+      this.data = new Uint8Array(analyser.frequencyBinCount);
+      this.audio = null;
+      this.mode = 'analyser';
+    } catch {
+      this.detach();
+    }
+  }
   attach(audioEl) {
     this.detach();
     this.audio = audioEl;

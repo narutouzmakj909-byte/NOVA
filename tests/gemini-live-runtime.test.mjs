@@ -11,7 +11,28 @@ class Ctx {
   createGain() { return { gain: { value: 1 }, connect() {}, disconnect() {} }; }
   createMediaStreamDestination() { return { stream: {} }; }
   createBuffer(_c, length, rate) { return { duration: length / rate, getChannelData: () => new Float32Array(length) }; }
-  createBufferSource() { this.sources++; return { connect() {}, disconnect() {}, start() {}, stop() { this.onended?.(); } }; }
+  createAnalyser() {
+    const node = {
+      fftSize: 512, smoothingTimeConstant: 0,
+      frequencyBinCount: 256, connections: [],
+      connect(target) { this.connections.push(target); },
+      disconnect() {},
+      getByteFrequencyData(data) { data.fill(96); }
+    };
+    Ctx.lastAnalyser = node;
+    return node;
+  }
+  createBufferSource() {
+    this.sources++;
+    const node = {
+      connections: [],
+      connect(target) { this.connections.push(target); },
+      disconnect() {}, start() {},
+      stop() { this.onended?.(); }
+    };
+    Ctx.lastSource = node;
+    return node;
+  }
 }
 class Sock extends EventTarget {
   static CONNECTING = 0; static OPEN = 1; static CLOSING = 2; static CLOSED = 3;
@@ -60,6 +81,35 @@ test('runtime Blob frames after setup are decoded: transcript, audio and turn co
     assert.ok(statuses.includes('speaking'));
     assert.equal(statuses.at(-1), 'listening');
   } finally { await session.stop('t'); session.destroy(); restore(); }
+});
+
+test('Gemini native audio is routed through an analyser and announced to the avatar', async () => {
+  const restore = browser();
+  const events = [];
+  globalThis.window.dispatchEvent = event => events.push(event);
+  const { session } = mk();
+  try {
+    await session.start();
+    Sock.last.emit({
+      serverContent: {
+        modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm;rate=24000', data: pcmB64() } }] }
+      }
+    }, true);
+    await tick();
+
+    const event = events.find(e => e.type === 'nova:audio');
+    assert.ok(event, 'Gemini must announce its audio analyser');
+    assert.ok(event.detail.analyser, 'event must include the analyser');
+    assert.equal(event.detail.sampleRate, 16000);
+    assert.ok(Ctx.lastSource.connections.includes(Ctx.lastAnalyser),
+      'PCM source must connect to the analyser');
+    assert.ok(Ctx.lastAnalyser.connections.includes(Ctx.last.destination),
+      'analyser must keep the Gemini audio audible');
+  } finally {
+    await session.stop('test');
+    session.destroy();
+    restore();
+  }
 });
 
 test('mixed Blob/string frames are processed in arrival order', async () => {

@@ -30,6 +30,7 @@ export class GeminiLiveVoiceSession {
     this.audioManager = audioManager;
     this.ownsContext = false;
     this.outputElement = null;
+    this.outputAnalyser = null;
     this.mediaDestination = null;
     this.audioAttached = false;
     this.turnFinished = false;
@@ -402,6 +403,21 @@ export class GeminiLiveVoiceSession {
     }
   }
 
+  _ensureOutputAnalyser() {
+    if (this.outputAnalyser || !this.context?.createAnalyser) return this.outputAnalyser;
+    try {
+      const analyser = this.context.createAnalyser();
+      analyser.fftSize = 512;
+      analyser.smoothingTimeConstant = 0.5;
+      analyser.connect(this.context.destination);
+      this.outputAnalyser = analyser;
+      return analyser;
+    } catch {
+      this.outputAnalyser = null;
+      return null;
+    }
+  }
+
   _finishOutputIfReady() {
     if (!this.turnFinished || this.playing.size) return;
     if (this.outputElement) {
@@ -409,12 +425,17 @@ export class GeminiLiveVoiceSession {
     }
     this.outputElement = null;
     this.mediaDestination = null;
+    try { this.outputAnalyser?.disconnect(); } catch {}
+    this.outputAnalyser = null;
+    if (typeof window !== 'undefined') {
+      try { window.dispatchEvent(new CustomEvent('nova:audio-ended')); } catch {}
+    }
     this.audioAttached = false;
   }
 
   _playAudio(base64) {
     if (!this.context || this.stopping) return;
-    this._ensureOutputElement();
+    const analyser = this._ensureOutputAnalyser();
     let binary;
     try { binary = atob(base64); } catch { return; }
     const pcm = new Int16Array(binary.length / 2);
@@ -427,7 +448,7 @@ export class GeminiLiveVoiceSession {
     for (let i = 0; i < pcm.length; i++) channel[i] = pcm[i] / 32768;
     const source = this.context.createBufferSource();
     source.buffer = buffer;
-    source.connect(this.mediaDestination || this.context.destination);
+    source.connect(analyser || this.mediaDestination || this.context.destination);
     const startAt = Math.max(this.context.currentTime + 0.02, this.nextPlayTime);
     this.nextPlayTime = startAt + buffer.duration;
     this.playing.add(source);
@@ -439,9 +460,11 @@ export class GeminiLiveVoiceSession {
     };
     source.start(startAt);
     this._status('speaking');
-    if (this.outputElement && !this.audioAttached) {
+    if ((analyser || this.outputElement) && !this.audioAttached) {
       this.audioAttached = true;
-      window.dispatchEvent(new CustomEvent('nova:audio', { detail: { audio: this.outputElement } }));
+      window.dispatchEvent(new CustomEvent('nova:audio', {
+        detail: { analyser, sampleRate: this.context.sampleRate, audio: this.outputElement }
+      }));
     }
   }
 

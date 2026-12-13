@@ -39,7 +39,12 @@ export class AvatarController {
   bind() {
     const on = (target, type, fn, opts) => { target.addEventListener(type, fn, opts); this._offs.push(() => target.removeEventListener(type, fn, opts)); };
     on(this.events, 'nova:state', e => this.sm.set(fromLegacy[e.detail.state] || 'IDLE'));
-    on(this.events, 'nova:audio', e => this.lip && e.detail.audio && this.lip.attach(e.detail.audio));
+    on(this.events, 'nova:audio', e => {
+      if (!this.lip || !e.detail) return;
+      if (e.detail.analyser) this.lip.attachAnalyser(e.detail.analyser, e.detail.sampleRate);
+      else if (e.detail.audio) this.lip.attach(e.detail.audio);
+    });
+    on(this.events, 'nova:audio-ended', () => this.lip && this.lip.detach());
     on(this.events, 'nova:agent', e => {
       const d = e.detail || {};
       if (d.type === 'done') this.sm.react(d.ok ? (d.localTool ? 'HAPPY' : 'IDLE') : 'CONFUSED');
