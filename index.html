@@ -923,24 +923,38 @@ function listen(){if(!A.voice||A.rec||A.busy)return;
  });
 async function startVoice(){
  A.retry=0;
- if(window.NOVA2&&NOVA2.realtimeProviderReady){
+
+ if(!window.NOVA2 || !NOVA2.geminiLive){
+  A.voice=false;
+  fail(new Error('Gemini Live is unavailable. Talk requires Gemini Live.'));
+  micUI();
+  return;
+ }
+
+ if(NOVA2.realtimeProviderReady){
   try{await NOVA2.realtimeProviderReady}catch{}
  }
- const geminiPreferred=window.NOVA2&&NOVA2.realtimeProvider==='gemini'&&NOVA2.geminiLive;
- const primary=geminiPreferred?NOVA2.geminiLive:(window.NOVA2&&NOVA2.realtime);
- if(primary){
-  A.voice=true;micUI();
-  try{await primary.start();return}
-  catch(e){
-   try{await primary.stop?.('startup-failed')}catch{}
-   A.voice=false;
-   setState('error');
-   fail(e);
-   micUI();
-   return
-  }
+
+ if(NOVA2.realtimeProvider!=='gemini'){
+  A.voice=false;
+  fail(new Error('Gemini Live is not configured or ready. Talk will not switch to another voice provider.'));
+  micUI();
+  return;
  }
- A.voice=true;micUI();listen()
+
+ A.voice=true;
+ micUI();
+
+ try{
+  await NOVA2.geminiLive.start();
+  return;
+ }catch(e){
+  try{await NOVA2.geminiLive.stop?.('startup-failed')}catch{}
+  A.voice=false;
+  fail(e);
+  micUI();
+  return;
+ }
 }
 function stopVoice(){
  A.voice=false;A.gen++;A.busy=false;if(window.stopLLM)window.stopLLM();

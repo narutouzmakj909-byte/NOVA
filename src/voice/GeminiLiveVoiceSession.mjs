@@ -497,7 +497,7 @@ export class GeminiLiveVoiceSession {
         this.diag.lastAudioInAt = Date.now();
         this._clearThinkingTimer();
         // When external TTS is configured, discard Gemini audio and speak its transcript instead.
-        if (!this.onAssistantResponse) this._playAudio(data.data);
+        this._playAudio(data.data);
       }
       if (part.text && !content.outputTranscription?.text) {
         this.assistantDraft += part.text;

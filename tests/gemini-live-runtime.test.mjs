@@ -76,7 +76,7 @@ test('mixed Blob/string frames are processed in arrival order', async () => {
   } finally { await session.stop('t'); session.destroy(); restore(); }
 });
 
-test('external TTS speaks Gemini transcription and suppresses Gemini audio playback', async () => {
+test('Gemini audio plays alongside the optional response callback', async () => {
   const restore = browser();
   const spoken = [], interrupted = [];
   const { session, transcripts } = mk({
@@ -98,12 +98,12 @@ test('external TTS speaks Gemini transcription and suppresses Gemini audio playb
     await tick();
 
     assert.deepEqual(spoken, ['Salaam NOVA.']);
-    assert.equal(Ctx.last.sources, 0, 'Gemini audio must not play when external TTS is enabled');
+    assert.equal(Ctx.last.sources, 1, 'Gemini native audio must play');
     assert.deepEqual(transcripts.at(-1), ['assistant', 'Salaam NOVA.']);
 
     Sock.last.emit({ serverContent: { interrupted: true } }, true);
     await tick();
-    assert.equal(interrupted.length, 1, 'barge-in must stop external TTS');
+    assert.equal(interrupted.length, 1, 'the interruption callback must run');
   } finally {
     await session.stop('t');
     session.destroy();
