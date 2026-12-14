@@ -110,7 +110,7 @@ try {
       await page.waitForFunction(() => ['ready', 'fallback'].includes(NOVA2.avatarCtl.status.phase), null, { timeout: 60000 });
     }
     const s = await page.evaluate(() => ({ phase: NOVA2.avatarCtl.status.phase, msg: NOVA2.avatarCtl.status.message, model: NOVA2.avatarCtl.status.model }));
-    check(`${m.label}: loads and avatar replaces the orb`, s.phase === 'ready', s.phase === 'ready' ? `(${s.model.kind}, ${s.model.stats.triangles} triangles, caps: ${JSON.stringify(s.model.expressions)})` : s.msg);
+    check(`${m.label}: loads and the avatar is ready`, s.phase === 'ready', s.phase === 'ready' ? `(${s.model.kind}, ${s.model.stats.triangles} triangles, caps: ${JSON.stringify(s.model.expressions)})` : s.msg);
     if (s.phase !== 'ready') continue;
     // Allow IntersectionObserver to activate the visible canvas before checking the renderer.
     await page.waitForFunction(() => {
@@ -204,7 +204,7 @@ try {
   // PWA offline
   await page.evaluate(() => navigator.serviceWorker.ready); await page.reload(); await page.waitForFunction(() => navigator.serviceWorker.controller, null, { timeout: 10000 }).catch(() => {});
   await context.setOffline(true); await page.reload();
-  check('PWA: app shell loads offline from the service worker cache', await page.locator('#orb').count() === 1);
+  check('PWA: app shell loads offline from the service worker cache', await page.locator('#coreStage').count() === 1);
   await context.setOffline(false);
 
   const ours = await page.evaluate(() => NOVA2.errors || []);
@@ -223,7 +223,7 @@ try {
         bridgeExists: !!window.NOVA_BRIDGE,
         coreStageExists: !!document.querySelector('#coreStage'),
         avatarCanvasExists: !!document.querySelector('#avatar3d'),
-        orbExists: !!document.querySelector('#orb')
+        orbExists: !!document.querySelector('#orb')   /* must stay false after ORB removal */
       };
     });
   } catch (inspectionError) {

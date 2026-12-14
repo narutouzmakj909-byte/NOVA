@@ -15,7 +15,7 @@ async def main():
               const hit=(e)=>{const r=e.getBoundingClientRect();const t=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return t===e||e.contains(t)};
               const ins=NOVA2.measureInsets();
               return {viewport:[innerWidth,innerHeight],layer:R(L),layerVisible:getComputedStyle(L).visibility,layerPointerEvents:getComputedStyle(L).pointerEvents,
-               orbDisplay:getComputedStyle(q('#coreStage #orb')).display,menuClickable:hit(q('#menuBtn')),micClickable:hit(q('#micBtn')),panelClickable:hit(q('#nova2Panel>summary')),
+               orbRemoved:!q('#orb'),menuClickable:hit(q('#menuBtn')),micClickable:hit(q('#micBtn')),panelClickable:hit(q('#nova2Panel>summary')),
                insetsPx:ins,insetFrac:[+(ins.top/L.clientHeight).toFixed(3),+(ins.bottom/L.clientHeight).toFixed(3)],voiceViewClass:document.body.classList.contains('nova-voice-view')}}""")
             # touch/click on the avatar area (centre of screen) must change nothing
             await pg.mouse.click(w//2,h//2); 

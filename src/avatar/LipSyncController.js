@@ -1,6 +1,8 @@
-// Lip sync driven by the real audio signal (Web Audio analyser) of the TTS element.
-// This is amplitude + spectral-band driven, NOT phoneme-accurate: neither ElevenLabs nor the Somali TTS return viseme timing.
-// If Web Audio is unavailable, the mouth stays closed rather than inventing speech motion.
+// Lip sync driven by the real audio signal (Web Audio analyser) of the assistant's output: Gemini Live PCM chunks
+// (primary path) or a TTS <audio> element (legacy path).
+// This is amplitude + spectral-band driven, NOT phoneme-accurate: Gemini Live returns no phoneme/viseme timing, so none is claimed.
+// An adaptive speech envelope (noise floor, peak follower, hysteresis) decides how far the jaw opens; spectral balance only picks
+// which of the A/I/U/E/O shapes to blend. No random motion: with no audio, or when the model lacks a shape, the mouth stays closed.
 
 // Pure function (unit-tested): turn spectrum band energies into mouth shape weights.
 export function mouthFromBands({ rms, low, mid, high }, gain = 1) {
@@ -17,6 +19,36 @@ export function mouthFromBands({ rms, low, mid, high }, gain = 1) {
   };
 }
 
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+
+// Pure (unit-tested): speech loudness -> 0..1 jaw opening with an adaptive noise floor and hysteresis.
+export class SpeechEnvelope {
+  constructor() { this.reset(); }
+  reset() { this.floor = 0.01; this.peak = 0.15; this.level = 0; this.open = false; }
+  process(rms, dt) {
+    if (rms < this.floor) this.floor = rms;
+    else this.floor += (Math.min(rms, this.floor + 0.02) - this.floor) * Math.min(1, dt * 0.05);  // rises very slowly: pauses between words must not raise it
+    this.floor = clamp(this.floor, 0, 0.03);
+    this.peak = Math.max(0.12, rms, this.peak * Math.exp(-dt / 4));                                 // quiet voices still open the mouth
+    if (!this.open && rms > this.floor + 0.03) this.open = true;
+    else if (this.open && rms < this.floor + 0.018) this.open = false;                                // hysteresis: no chatter on the threshold
+    const raw = this.open ? clamp((rms - this.floor - 0.01) / Math.max(0.05, this.peak - this.floor)) : 0;
+    const target = Math.pow(raw, 0.8);
+    this.level += (target - this.level) * (1 - Math.exp(-dt * (target > this.level ? 45 : 20)));   // fast attack, slower release
+    if (!this.open && this.level < 0.01) this.level = 0;
+    return this.level;
+  }
+}
+
+// Pure (unit-tested): jaw opening + smoothed spectral balance -> A/I/U/E/O weights. One vowel dominates; silence = all zero.
+export function mouthFromLevel(level, { low = 0, mid = 0, high = 0 } = {}) {
+  if (level < 0.02) return { aa: 0, ih: 0, ou: 0, ee: 0, oh: 0 };
+  const t = low + mid + high || 1, w = [low / t, mid / t, high / t].map(v => Math.pow(v, 1.5)), top = Math.max(...w) || 1;
+  const [l, m, h] = w.map(v => v / top);
+  const cap = v => Math.min(0.9, v);
+  return { aa: cap(level * (0.45 + 0.45 * m)), oh: cap(level * l * 0.8), ou: cap(level * l * 0.45), ee: cap(level * h * 0.75), ih: cap(level * h * 0.5) };
+}
+
 export class LipSyncController {
   constructor({ audioManager, expressions, gain = 1 }) {
     this.am = audioManager; this.expr = expressions; this.gain = gain;
@@ -24,6 +56,8 @@ export class LipSyncController {
     this.audio = null; this.analyser = null; this.data = null; this.sr = 44100;
     this.mouth = { aa: 0, ih: 0, ou: 0, ee: 0, oh: 0 };
     this.t = 0; this.fallbackTimer = null;
+    this.env = new SpeechEnvelope(); this.shape = { low: 0, mid: 1, high: 0 };
+    this.phonemeAccurate = false;   // honest flag: audio-analysis only
   }
   attachAnalyser(analyser, sampleRate) {
     this.detach();
@@ -33,7 +67,7 @@ export class LipSyncController {
       this.sr = Number(sampleRate) || this.am.getContext()?.sampleRate || 44100;
       this.data = new Uint8Array(analyser.frequencyBinCount);
       this.audio = null;
-      this.mode = 'analyser';
+      this.mode = 'analyser'; this.env.reset();
     } catch {
       this.detach();
     }
@@ -61,10 +95,11 @@ export class LipSyncController {
   }
   detach(only) {
     if (only && this.audio !== only) return;
-    this.audio = null; this.analyser = null; this.mode = 'none';
+    this.audio = null; this.analyser = null; this.mode = 'none'; this.env.reset();
     this.expr.clearOverlay(['aa', 'ih', 'ou', 'ee', 'oh']);
     this.mouth = { aa: 0, ih: 0, ou: 0, ee: 0, oh: 0 };
   }
+  stop() { this.detach(); }          // speech ended or was interrupted: mouth closes at once
   get active() { return this.mode !== 'none'; }
 
   _bands() {
@@ -80,10 +115,19 @@ export class LipSyncController {
   }
   update(dt) {
     if (this.mode !== 'analyser' || !this.analyser) return;
-    const target = mouthFromBands(this._bands(), this.gain);
-    const k = 1 - Math.exp(-dt * 22);   // fast attack/release so the mouth tracks syllables
+    const b = this._bands(), level = this.env.process(b.rms * this.gain, dt);
+    const tot = b.low + b.mid + b.high;
+    if (tot > 0 && level > 0.02) {                       // vowel colour is smoothed separately so shapes do not flicker
+      const k = 1 - Math.exp(-dt * 14);
+      this.shape.low += (b.low / tot - this.shape.low) * k; this.shape.mid += (b.mid / tot - this.shape.mid) * k; this.shape.high += (b.high / tot - this.shape.high) * k;
+    }
+    const target = mouthFromLevel(level, this.shape);
+    // Strong emotions (smile, surprise) already move the mouth: scale speech motion down so the two never fight.
+    const load = this.expr.emotionLoad ? this.expr.emotionLoad() : 0, scale = 1 - 0.35 * clamp(load);
+    const k = 1 - Math.exp(-dt * 30);
     for (const key of Object.keys(this.mouth)) {
-      this.mouth[key] += (target[key] - this.mouth[key]) * k;
+      this.mouth[key] += (target[key] * scale - this.mouth[key]) * k;
+      if (this.mouth[key] < 0.003 && target[key] === 0) this.mouth[key] = 0;
       this.expr.setOverlay(key, this.mouth[key]);
     }
   }

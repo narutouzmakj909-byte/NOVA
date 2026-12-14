@@ -24,7 +24,7 @@ test('performance monitor: sustained slowness lowers quality one step; spikes an
   for (let i = 0; i < 200; i++) m.sample(0.2); assert.deepEqual(calls, ['MEDIUM', 'LOW'], 'LOW is the floor');
 });
 
-test('renderer: repeated frame errors stop the loop and trigger the orb fallback instead of looping forever', () => {
+test('renderer: repeated frame errors stop the loop and trigger the avatar-unavailable fallback instead of looping forever', () => {
   const frames = []; globalThis.requestAnimationFrame = f => { frames.push(f); return frames.length; }; globalThis.cancelAnimationFrame = () => {};
   let fatal = null; const r = new AvatarRenderer({ canvas: {}, container: {}, quality: 'LOW', onFatal: e => { fatal = e; } });
   r.running = true; r.clock = { getDelta: () => 1 / 30 }; r.camera = {}; r.scene = {};

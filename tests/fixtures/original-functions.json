@@ -9,11 +9,9 @@
   "closeDrawer",
   "doRes",
   "doSoc",
-  "draw",
   "editMem",
   "editRem",
   "fail",
-  "frame",
   "go",
   "interrupt",
   "listen",
@@ -25,16 +23,13 @@
   "planned",
   "play",
   "render",
-  "seed",
   "sendChat",
   "setLang",
   "setPic",
   "setState",
-  "setVoiceActivity",
   "settings",
   "settle",
   "showProviderStatus",
-  "size",
   "speakAll",
   "startShare",
   "startVoice",
@@ -49,5 +44,15 @@
   "turn",
   "updHeader",
   "webSearch"
- ]
+ ],
+ "removedOnPurpose": {
+  "reason": "ORB canvas removal (NOVA avatar upgrade): these functions only drew or fed the 2D ORB",
+  "functions": [
+   "draw",
+   "frame",
+   "seed",
+   "size",
+   "setVoiceActivity"
+  ]
+ }
 }

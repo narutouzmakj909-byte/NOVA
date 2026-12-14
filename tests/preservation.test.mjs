@@ -30,8 +30,8 @@ test('no function from the original NOVA 1.x index.html was removed (fixture sna
   assert.deepEqual(before.filter(n => !now.has(n)), []);
 });
 
-test('legacy fallbacks remain: orb canvas, legacy speak path, legacy local() flow', () => {
-  assert.match(html, /<canvas id="orb"/); assert.match(html, /const somali=cfg\.ttsProvider==='somali'/); assert.match(html, /const l=local\(text\)/);
+test('legacy fallbacks remain: legacy speak path, legacy local() flow (ORB canvas intentionally removed)', () => {
+  assert.doesNotMatch(html, /<canvas id="orb"/); assert.match(html, /const somali=cfg\.ttsProvider==='somali'/); assert.match(html, /const l=local\(text\)/);
   assert.match(html, /window\.NOVA2&&NOVA2\.agent/); assert.match(html, /window\.NOVA2&&NOVA2\.voice/);
 });
 

@@ -50,21 +50,19 @@ jobs:
       - name: Prepare NOVA web files (app, modules, vendor libs, avatar assets)
         run: npm run build:www
 
-      - name: Add Android
-        run: npx cap add android
-
-      - name: Install NOVA native Android sources
+      - name: Verify existing NOVA Android project
         run: |
-          mkdir -p android/app/src/main/java/com/nova/ai
-          mkdir -p android/app/src/main/res/xml
-          cp native/android/java/com/nova/ai/*.java android/app/src/main/java/com/nova/ai/
-          cp native/android/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
-          cp native/android/res/xml/file_paths.xml android/app/src/main/res/xml/file_paths.xml
+          test -f android/settings.gradle
+          test -f android/app/build.gradle
+          test -f android/gradle/wrapper/gradle-wrapper.jar
+          test -f android/gradle/wrapper/gradle-wrapper.properties
+          test -f android/app/src/main/java/com/nova/ai/MainActivity.java
           test -f android/app/src/main/java/com/nova/ai/NovaAlarmPlugin.java
           test -f android/app/src/main/java/com/nova/ai/NovaAlarmScheduler.java
+          test -f android/app/src/main/res/xml/file_paths.xml
           grep -q 'registerPlugin(NovaAlarmPlugin.class)' android/app/src/main/java/com/nova/ai/MainActivity.java
           grep -q 'SCHEDULE_EXACT_ALARM' android/app/src/main/AndroidManifest.xml
-          echo "NOVA native alarm sources installed and verified."
+          echo "Existing NOVA Android project and native alarm integration verified."
 
       - name: Allow microphone (native speech recognition)
         run: |
@@ -77,6 +75,9 @@ jobs:
 
       - name: Run tests
         run: npm test
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x android/gradlew
 
       - name: Build APK
         working-directory: android

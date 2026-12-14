@@ -61,5 +61,5 @@ total = 12 + 8 + len(js) + 8 + len(newbin)
 out = struct.pack('<4sII', b'glTF', 2, total) + struct.pack('<I4s', len(js), b'JSON') + js + struct.pack('<I4s', len(newbin), b'BIN\0') + newbin
 open(dst, 'wb').write(out)
 for r in report:
-    if r[3] != r[4]: print(f'{r[0]:32} {r[1]} -> {r[2]}  {r[3]:>8} -> {r[4]:>8}')
+    if r[3] != r[4]: print(f'{str(r[0]):32} {r[1]} -> {r[2]}  {r[3]:>8} -> {r[4]:>8}')
 print(f'file {len(d)} -> {len(out)} bytes ({100*(1-len(out)/len(d)):.1f}% smaller)')

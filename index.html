@@ -63,7 +63,6 @@ main{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;display:flex;flex-dir
 #status{text-align:center;font:500 22px var(--display);margin-top:4px;transition:color .4s}
 #status.err{color:var(--err)}
 .stage{flex:1;min-height:200px;display:flex;align-items:center;justify-content:center;position:relative}
-#orb{width:min(100%,62vh,440px);aspect-ratio:1;display:block}
 .mic{align-self:center;position:relative;width:76px;height:76px;border-radius:50%;border:1px solid #ffffff40;
   background:linear-gradient(135deg,var(--cyan),var(--violet));opacity:.45;cursor:not-allowed;display:grid;place-items:center;margin-top:6px}
 .mic::before{content:"";position:absolute;inset:-16px;border-radius:50%;
@@ -194,7 +193,6 @@ main{width:min(100%,1160px);margin:0 auto;padding:0 clamp(2px,3vw,30px)}
 #status::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 12px currentColor}
 #status.err::before{background:var(--err)}
 .stage{min-height:clamp(230px,49vh,480px);overflow:visible}
-#orb{width:min(100%,min(58vh,490px));filter:drop-shadow(0 0 34px #21c6e82a)}
 .voice-intro{text-align:center;margin:17px auto 0;max-width:600px}
 .voice-intro .eyebrow,.eyebrow{font-size:10px;letter-spacing:.2em;text-transform:uppercase;font-weight:600;color:#89a1bc}
 .voice-intro h2{margin:7px 0 4px;font-size:clamp(21px,4vw,29px);letter-spacing:-.04em}
@@ -312,6 +310,14 @@ main{width:min(100%,1160px);margin:0 auto;padding:0 clamp(2px,3vw,30px)}
 @keyframes launch-progress{from{transform:translateX(-120%)}to{transform:translateX(250%)}}
 .settings-grid{display:grid;gap:14px;grid-template-columns:repeat(2,minmax(0,1fr))}
 .settings-grid .span-all{grid-column:1/-1}
+.avatar-pick{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.avatar-opt{display:flex;align-items:center;gap:10px;min-height:64px;padding:8px 10px;text-align:left;color:var(--fg);font:inherit;cursor:pointer;border:1px solid #ffffff18;border-radius:16px;background:#101a28;transition:border-color .2s,box-shadow .2s,background .2s}
+.avatar-opt img{width:48px;height:48px;flex:none;border-radius:12px;object-fit:cover;background:#0b1424}
+.avatar-opt span{display:grid;gap:2px;min-width:0}.avatar-opt strong{font-size:13px}.avatar-opt small{color:#8ea2bb;font-size:11px}
+.avatar-opt[aria-checked=true]{border-color:var(--cyan);background:#12263a;box-shadow:0 0 0 1px var(--cyan),0 6px 22px #67e8f922}
+.avatar-opt[aria-checked=true] small::after{content:" · Selected";color:var(--cyan)}
+.avatar-opt:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}.avatar-opt[disabled]{opacity:.6;cursor:progress}
+.avatar-msg{display:grid;gap:8px;justify-items:start}.avatar-msg:empty{display:none}.avatar-msg.err{color:#ff9aa9}
 .setting-copy{display:flex;flex-direction:column;gap:3px;min-width:0}
 .setting-copy strong{font-size:13px;font-weight:600}
 .setting-copy small,.helper{color:#8ea2bb;font-size:12px}
@@ -338,7 +344,6 @@ main{width:min(100%,1160px);margin:0 auto;padding:0 clamp(2px,3vw,30px)}
   main{padding:0 2px}
   #status{margin-top:13px}
   .stage{min-height:clamp(210px,39vh,360px)}
-  #orb{width:min(100%,min(43vh,380px))}
   .voice-intro{margin-top:4px}
   .voice-intro h2{font-size:22px}
   .pad{gap:14px;padding-top:19px}
@@ -357,7 +362,6 @@ main{width:min(100%,1160px);margin:0 auto;padding:0 clamp(2px,3vw,30px)}
 }
 @media(max-height:700px) and (min-width:701px){
   .stage{min-height:220px}
-  #orb{width:min(100%,38vh,360px)}
 }
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
@@ -375,7 +379,7 @@ body::before,body::after{display:none}
   radial-gradient(ellipse at 24% 40%,#0d819522 0,transparent 34%),
   radial-gradient(ellipse at 72% 55%,#5d39a322 0,transparent 39%),
   radial-gradient(ellipse at 48% 86%,#17658012 0,transparent 32%);
-  filter:blur(42px);animation:flow-depth-a 30s ease-in-out infinite alternate}
+  animation:flow-depth-a 30s ease-in-out infinite alternate}   /* gradients are already soft: no full-screen blur filter */
 .ambient-field::after{inset:-20%;background:
   radial-gradient(ellipse at 25% 80%,transparent 34%,#76d9ec0b 34.2%,transparent 34.7%),
   radial-gradient(ellipse at 78% 24%,transparent 28%,#9d8aff09 28.2%,transparent 28.8%);
@@ -397,28 +401,12 @@ main{width:min(100%,1440px);padding:0 clamp(0px,1vw,12px)}
 #status.sr-only,.sr-only{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;
   overflow:hidden!important;clip:rect(0,0,0,0)!important;white-space:nowrap!important;border:0!important}
 .stage{isolation:isolate;flex:1;min-height:0;width:100%;display:grid;place-items:center;overflow:visible}
-.stage::before,.stage::after{position:absolute;content:"";z-index:-1;pointer-events:none;border-radius:50%;aspect-ratio:1}
-.stage::before{width:min(88vw,76vh,700px);background:radial-gradient(circle,#51d7f70b 0,transparent 68%);filter:blur(10px)}
-.stage::after{width:min(74vw,64vh,590px);border:1px solid #a9eaff08;box-shadow:0 0 55px #5dacf408,inset 0 0 55px #5dacf405;animation:stage-breathe 8s ease-in-out infinite alternate}
-@keyframes stage-breathe{to{transform:scale(1.035);opacity:.55}}
-#orb{position:relative;z-index:0;display:block;width:min(100%,min(72vh,640px));height:auto;aspect-ratio:1;filter:none;touch-action:manipulation}
-.core-center{position:absolute;z-index:1;left:50%;top:50%;width:clamp(48px,10vw,86px);aspect-ratio:1;display:grid;place-items:center;
-  border:1px solid #b2efff26;border-radius:29%;transform:translate(-50%,-50%) rotate(45deg);
-  background:linear-gradient(145deg,#b9f2ff0d,#a68aff0b);box-shadow:0 0 30px #59d9f715,inset 0 0 18px #8deeff0c;
-  backdrop-filter:blur(5px);pointer-events:none;transition:background .5s,box-shadow .5s,border-color .5s}
-.core-center::before{position:absolute;content:"";inset:-11px;border:1px solid #b6edff12;border-radius:32%;animation:core-halo 5s ease-in-out infinite alternate}
-.core-center svg{width:63%;height:63%;fill:none;stroke:#bbf5ff;stroke-width:1.15;stroke-linecap:round;stroke-linejoin:round;
-  transform:rotate(-45deg);filter:drop-shadow(0 0 8px #84ecff9a)}
-@keyframes core-halo{to{transform:scale(1.12);opacity:.48}}
 .core-state{position:absolute;z-index:2;top:72%;left:50%;display:flex;align-items:center;gap:9px;padding:7px 12px;
   border:1px solid #b8edff13;border-radius:999px;background:#07101cc9;box-shadow:0 8px 30px #0003;
   color:#b9d1e3;font-size:9px;font-weight:600;letter-spacing:.19em;transform:translateX(-50%);backdrop-filter:blur(12px)}
 .core-state i{width:6px;height:6px;border-radius:50%;background:#88e7f3;box-shadow:0 0 9px #88e7f3;transition:background .3s,box-shadow .3s}
-#coreStage[data-state="listening"] .core-center{border-color:#71ffe45a;background:#4df4ca10;box-shadow:0 0 42px #42edc92d,inset 0 0 22px #55ffe30d}
 #coreStage[data-state="listening"] .core-state i{background:#5cf2cf;box-shadow:0 0 12px #5cf2cf}
-#coreStage[data-state="thinking"] .core-center{border-color:#bca0ff60;background:#9b7bff12;box-shadow:0 0 48px #9b7bff32,inset 0 0 24px #bba6ff10}
 #coreStage[data-state="thinking"] .core-state i{background:#b69bff;box-shadow:0 0 13px #b69bff}
-#coreStage[data-state="speaking"] .core-center{border-color:#7beaff75;background:#67e8f91b;box-shadow:0 0 54px #67e8f93d,inset 0 0 26px #67e8f91b}
 #coreStage[data-state="speaking"] .core-state i{background:#82edff;box-shadow:0 0 14px #82edff}
 #coreStage[data-state="searching"] .core-state i{background:#7ac9ff;box-shadow:0 0 13px #7ac9ff}
 #coreStage[data-state="error"] .core-state i{background:var(--err);box-shadow:0 0 13px var(--err)}
@@ -477,20 +465,15 @@ main{width:min(100%,1440px);padding:0 clamp(0px,1vw,12px)}
  .wordmark{font-size:19px}
  .iconbtn{width:46px;height:46px}
  .stage{min-height:0}
- #orb{width:min(100%,min(72vh,520px))}
- .stage::before{width:min(96vw,70vh,560px)}
- .stage::after{width:min(80vw,58vh,460px)}
- .core-center{width:clamp(52px,14vw,74px)}
  .core-state{top:74%;font-size:8px}
  .mic.voice-button{width:112px;min-width:112px;height:52px;min-height:52px;margin-bottom:max(12px,env(safe-area-inset-bottom,0px))}
  #drawer{width:min(92vw,380px);padding-left:15px;padding-right:15px}
  .ditem{min-height:56px}
 }
 @media(prefers-reduced-motion:reduce){
- .ambient-field::before,.ambient-field::after,.stage::after,.core-center::before{animation:none!important}
+ .ambient-field::before,.ambient-field::after{animation:none!important}
 }
-body.reduce-motion .ambient-field::before,body.reduce-motion .ambient-field::after,
-body.reduce-motion .stage::after,body.reduce-motion .core-center::before{animation:none!important}
+body.reduce-motion .ambient-field::before,body.reduce-motion .ambient-field::after{animation:none!important}
 
 /* NOVA 2.0: streamed reply + stop control (restrained motion, honors reduced-motion) */
 .msg.assistant.live{border-style:dashed}
@@ -499,6 +482,63 @@ body.reduce-motion .stage::after,body.reduce-motion .core-center::before{animati
 @keyframes nova-caret{to{visibility:hidden}}
 .cmp .btn.danger{min-width:64px}
 @media (prefers-reduced-motion:reduce){.msg.assistant.live::after{animation:none}}
+.perf-lite body::before,.perf-lite body::after,body.perf-lite::before,body.perf-lite::after,.perf-lite .ambient-field::before,.perf-lite .ambient-field::after,.perf-lite .brand-mark::after,.perf-lite .mic::before{animation:none!important}
+</style>
+<style id="liquid-glass">
+/* NOVA liquid glass v2: final visual layer for every button. Colours, borders, shadows and background layers only: no sizes, spacing,
+   position or layout change and no labels touched. The "flow" is a stack of gradient layers (curved gloss, caustic pools, a specular
+   band and a soft wave) whose positions glide on hover/tap, plus a ripple that spreads from the touch point. No keyframes, nothing
+   runs while idle, blur is small and limited to three control types. True refraction of what is behind is not possible without a
+   costly SVG filter, so it is suggested with tinted caustic pools and a saturating backdrop. */
+@property --lg-r{syntax:"<percentage>";inherits:false;initial-value:0%}
+:root{
+ --lg-fill:rgb(20 34 54 / .80);--lg-fill-danger:rgb(64 16 30 / .86);--lg-fill-on:rgb(18 56 70 / .82);
+ --lg-band:linear-gradient(105deg,transparent 38%,rgb(255 255 255 / .26) 47%,rgb(215 247 255 / .10) 53%,transparent 60%);
+ --lg-wave:linear-gradient(105deg,transparent 22%,rgb(140 230 255 / .13) 32%,rgb(190 170 255 / .09) 42%,transparent 52%);
+ --lg-gloss:radial-gradient(120% 70% at 50% -10%,rgb(255 255 255 / .34) 0,rgb(255 255 255 / .10) 38%,transparent 60%);
+ --lg-pool-a:radial-gradient(70% 90% at 12% 118%,rgb(80 220 255 / .28),transparent 62%);
+ --lg-pool-b:radial-gradient(60% 80% at 92% 108%,rgb(150 120 255 / .24),transparent 60%);
+ --lg-horizon:linear-gradient(180deg,rgb(255 255 255 / .08),rgb(255 255 255 / .02) 46%,rgb(255 255 255 / 0) 50%,rgb(255 255 255 / .05));
+ --lg-size:100% 100%,300% 100%,220% 100%,100% 100%,100% 100%,100% 100%,100% 100%,100% 100%;
+ --lg-pos-rest:0 0,0% 0,10% 0,0 0,0 0,0 0,0 0,0 0;
+ --lg-pos-hover:0 0,100% 0,85% 0,0 0,0 0,0 0,0 0,0 0;
+ --lg-pos-press:0 0,55% 0,40% 0,0 0,0 0,0 0,0 0,0 0;
+ --lg-edge:rgb(255 255 255 / .30) rgb(255 255 255 / .10) rgb(255 255 255 / .07) rgb(255 255 255 / .16);
+ --lg-shadow:inset 0 1.5px 1px rgb(255 255 255 / .55),inset 0 -10px 16px -6px rgb(90 210 255 / .14),inset 0 -1px 0 rgb(0 0 0 / .38),inset 0 0 0 1px rgb(255 255 255 / .05),0 8px 20px rgb(0 0 0 / .30),0 1px 2px rgb(0 0 0 / .40);
+ --lg-shadow-hover:inset 0 1.5px 1px rgb(255 255 255 / .65),inset 0 -10px 18px -6px rgb(90 220 255 / .22),inset 0 -1px 0 rgb(0 0 0 / .38),0 10px 26px rgb(0 0 0 / .34),0 0 22px rgb(103 232 249 / .18);
+ --lg-shadow-press:inset 0 3px 8px rgb(0 0 0 / .40),inset 0 1px 0 rgb(255 255 255 / .16),inset 0 -6px 14px -6px rgb(90 210 255 / .20),0 2px 6px rgb(0 0 0 / .24);
+ --lg-text:#e6eefa;--lg-text-danger:#ffc9d1;--lg-text-pri:#071820;--lg-focus:#8defff;
+}
+.btn,.iconbtn,.chip,.avatar-opt,.n2-tool,.n2-seg button,.composer button,#nova2Panel button,.mic.voice-button{
+ --lg-r:0%;
+ background:radial-gradient(circle at var(--lg-x,50%) var(--lg-y,50%),rgb(255 255 255 / .40) 0,rgb(190 240 255 / .14) calc(var(--lg-r) * .55),transparent var(--lg-r)),
+  var(--lg-band),var(--lg-wave),var(--lg-gloss),var(--lg-pool-a),var(--lg-pool-b),var(--lg-horizon),var(--lg-fill);
+ background-size:var(--lg-size);background-position:var(--lg-pos-rest);background-repeat:no-repeat;
+ border-color:var(--lg-edge);color:var(--lg-text);box-shadow:var(--lg-shadow);
+ transition:background-position .9s cubic-bezier(.22,.8,.2,1),--lg-r .5s ease-out,transform .22s cubic-bezier(.3,1.4,.5,1),box-shadow .25s,border-color .25s}
+@supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+ .btn,.iconbtn,.mic.voice-button{-webkit-backdrop-filter:blur(6px) saturate(1.5);backdrop-filter:blur(6px) saturate(1.5)}}
+.btn:hover,.iconbtn:hover,.chip:hover,.avatar-opt:hover,.n2-tool:hover,.n2-seg button:hover,.composer button:hover,#nova2Panel button:hover,.mic.voice-button:hover{background-position:var(--lg-pos-hover);border-color:rgb(150 240 255 / .55) rgb(255 255 255 / .14) rgb(255 255 255 / .09) rgb(150 240 255 / .26);box-shadow:var(--lg-shadow-hover)}
+.btn:hover,.iconbtn:hover,.chip:hover,.avatar-opt:hover{transform:translateY(-1px)}
+.btn:active,.iconbtn:active,.chip:active,.avatar-opt:active,.n2-tool:active,.n2-seg button:active,.composer button:active,#nova2Panel button:active,.mic.voice-button:active{--lg-r:80%;background-position:var(--lg-pos-press);box-shadow:var(--lg-shadow-press);transition-duration:.35s,.35s,.12s,.12s,.12s}
+.btn:active,.iconbtn:active,.chip:active,.avatar-opt:active{transform:scale(.97)}
+.btn:focus-visible,.iconbtn:focus-visible,.chip:focus-visible,.avatar-opt:focus-visible,.n2-tool:focus-visible,.n2-seg button:focus-visible,.composer button:focus-visible,#nova2Panel button:focus-visible,.mic.voice-button:focus-visible{outline:2px solid var(--lg-focus);outline-offset:2px}
+.btn:disabled,.iconbtn:disabled,.chip:disabled,.avatar-opt:disabled,.n2-tool:disabled,.n2-seg button:disabled,.composer button:disabled,#nova2Panel button:disabled,.mic.voice-button:disabled{background-position:var(--lg-pos-rest);--lg-r:0%;box-shadow:none;transform:none}
+.btn.pri,.chip[aria-pressed=true],.n2-seg .on{
+ --lg-fill:linear-gradient(120deg,rgb(103 232 249 / .96),rgb(165 180 252 / .96));color:var(--lg-text-pri);
+ --lg-pool-a:radial-gradient(80% 90% at 20% 120%,rgb(50 110 230 / .30),transparent 62%);--lg-pool-b:radial-gradient(60% 80% at 90% 110%,rgb(120 80 230 / .26),transparent 60%);
+ border-color:rgb(255 255 255 / .60) rgb(255 255 255 / .22) rgb(255 255 255 / .16) rgb(255 255 255 / .30);
+ box-shadow:inset 0 1.5px 1px rgb(255 255 255 / .70),inset 0 -8px 14px -6px rgb(40 90 200 / .30),inset 0 -1px 0 rgb(0 0 0 / .18),0 8px 22px rgb(103 232 249 / .24)}
+.btn.pri:hover,.chip[aria-pressed=true]:hover{box-shadow:inset 0 1.5px 1px rgb(255 255 255 / .80),inset 0 -8px 16px -6px rgb(40 90 200 / .38),inset 0 -1px 0 rgb(0 0 0 / .18),0 10px 28px rgb(103 232 249 / .34)}
+.btn.danger{--lg-fill:var(--lg-fill-danger);--lg-pool-a:radial-gradient(70% 90% at 12% 118%,rgb(255 90 120 / .26),transparent 62%);--lg-pool-b:radial-gradient(60% 80% at 92% 108%,rgb(255 150 90 / .20),transparent 60%);
+ color:var(--lg-text-danger);border-color:rgb(251 113 133 / .55) rgb(251 113 133 / .25) rgb(251 113 133 / .18) rgb(251 113 133 / .30)}
+.mic.voice-button.on,.mic.voice-button.live,.avatar-opt[aria-checked=true],.n2-tool.on{--lg-fill:var(--lg-fill-on);color:#eaffff;border-color:rgb(125 234 250 / .60) rgb(125 234 250 / .24) rgb(125 234 250 / .16) rgb(125 234 250 / .32);
+ box-shadow:inset 0 1.5px 1px rgb(255 255 255 / .40),inset 0 -10px 16px -6px rgb(70 230 205 / .22),inset 0 -1px 0 rgb(0 0 0 / .30),0 8px 24px rgb(0 0 0 / .30),0 0 22px rgb(70 230 205 / .20)}
+.mic.voice-button.live{box-shadow:inset 0 1.5px 1px rgb(255 255 255 / .40),inset 0 -10px 16px -6px rgb(70 230 205 / .30),inset 0 -1px 0 rgb(0 0 0 / .30),0 8px 26px rgb(0 0 0 / .30),0 0 32px rgb(70 230 205 / .32)}
+@media (prefers-reduced-transparency:reduce){
+ .btn,.iconbtn,.mic.voice-button{-webkit-backdrop-filter:none;backdrop-filter:none}
+ :root{--lg-fill:rgb(20 34 54);--lg-fill-danger:rgb(64 16 30);--lg-fill-on:rgb(18 56 70)}}
+.reduce-motion .btn,.reduce-motion .iconbtn,.reduce-motion .chip,.reduce-motion .avatar-opt,.reduce-motion .n2-tool,.reduce-motion .n2-seg button,.reduce-motion .mic.voice-button,.reduce-motion #nova2Panel button{transition:none;-webkit-backdrop-filter:none;backdrop-filter:none}
 </style>
 <script type="importmap">
 {
@@ -529,10 +569,7 @@ body.reduce-motion .stage::after,body.reduce-motion .core-center::before{animati
   <section class="view on" id="v-voice">
     <div id="status" class="sr-only" role="status" aria-live="polite">Ready</div>
     <div class="stage" id="coreStage" data-state="idle" aria-label="NOVA voice visualization">
-      <canvas id="orb" aria-label="NOVA animated core"></canvas>
-      <div class="core-center" aria-hidden="true">
-        <svg viewBox="0 0 64 64"><path d="M32 10 37.8 26.2 54 32l-16.2 5.8L32 54l-5.8-16.2L10 32l16.2-5.8L32 10Z"></path><circle cx="32" cy="32" r="22"></circle></svg>
-      </div>
+      <div class="avatar-off" id="avatarOff" role="status" hidden><strong>Avatar unavailable</strong><span id="avatarOffMsg">NOVA voice and chat still work.</span><button class="btn" id="avatarRetry" type="button">Try again</button></div>
       <div class="core-state"><i></i><span id="coreStatus">READY</span></div>
     </div>
     <button class="mic voice-button" id="micBtn" aria-label="Start listening" aria-pressed="false">
@@ -561,118 +598,22 @@ body.reduce-motion .stage::after,body.reduce-motion .core-center::before{animati
 
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Space+Grotesk:wght@500;600&display=swap">
 <script>
-// ---------- NOVA signal core: each visual mode follows the real assistant state ----------
+// ---------- NOVA state model: labels follow the real assistant state (the avatar is the only visual) ----------
 const S={
- idle:{l:'Ready',p:[104,218,239],s:[155,141,255]},
- listening:{l:'Listening',p:[75,241,202],s:[82,180,255]},
- thinking:{l:'Thinking',p:[185,143,255],s:[96,199,255]},
- speaking:{l:'Speaking',p:[113,226,255],s:[185,132,255]},
- searching:{l:'Searching',p:[90,210,245],s:[89,245,210]},
- error:{l:'Something went wrong',p:[255,105,132],s:[255,180,105]}
+ idle:{l:'Ready'},listening:{l:'Listening'},thinking:{l:'Thinking'},
+ speaking:{l:'Speaking'},searching:{l:'Searching'},error:{l:'Something went wrong'}
 };
-const cv=document.getElementById('orb'),ctx=cv.getContext('2d');
 let savedVisual={};try{savedVisual=JSON.parse(localStorage.getItem('nova.visual')||'{}')}catch{}
-const opts={reduced:typeof savedVisual.reduced==='boolean'?savedVisual.reduced:matchMedia('(prefers-reduced-motion: reduce)').matches,count:[20,40,70].includes(savedVisual.count)?savedVisual.count:40};
+const opts={reduced:typeof savedVisual.reduced==='boolean'?savedVisual.reduced:matchMedia('(prefers-reduced-motion: reduce)').matches};
 document.body.classList.toggle('reduce-motion',opts.reduced);
 const launch=document.getElementById('launch');
 try{if(sessionStorage.getItem('nova.launchSeen'))launch.classList.add('exit');else{sessionStorage.setItem('nova.launchSeen','1');setTimeout(()=>launch.classList.add('exit'),760)}}catch{setTimeout(()=>launch.classList.add('exit'),760)}
-let state='idle',cur=JSON.parse(JSON.stringify(S.idle)),time=0,phase=0,voiceLevel=0,voiceTarget=0,lastVoiceInput=0,last=0,parts=[],W=0;
-const TAU=Math.PI*2;
-function setVoiceActivity(level){voiceTarget=Math.max(0,Math.min(1,level));lastVoiceInput=performance.now()}
-function seed(){let x=7;const r=()=>(x=(x*16807)%2147483647)/2147483647;
- parts=Array.from({length:opts.count},()=>({a:r()*TAU,rad:.42+r()*.52,sp:.12+r()*.28,sz:.7+r()*1.8,ph:r()*TAU,depth:r()}));}
-function size(){const w=cv.clientWidth;if(!w)return;const d=Math.min(devicePixelRatio||1,w<500?1.35:1.7);W=w;cv.width=cv.height=Math.round(w*d);ctx.setTransform(d,0,0,d,0,0);}
-const rgba=(c,a)=>`rgba(${c[0]|0},${c[1]|0},${c[2]|0},${Math.max(0,Math.min(1,a))})`;
-const lerp=(a,b,k)=>a+(b-a)*k;
-function frame(now){
- requestAnimationFrame(frame);
- if(document.hidden||!document.getElementById('v-voice').classList.contains('on'))return;
- const dt=Math.min((now-last)/1000||0,.05);last=now;
- const T=S[state]||S.idle,k=1-Math.exp(-dt*4),m=opts.reduced?.18:1;
- for(let i=0;i<3;i++){cur.p[i]=lerp(cur.p[i],T.p[i],k);cur.s[i]=lerp(cur.s[i],T.s[i],k);}
- if(state==='listening'&&now-lastVoiceInput>480)voiceTarget=0;
- voiceLevel=lerp(voiceLevel,voiceTarget,1-Math.exp(-dt*8));
- time+=dt*m;
- const speed={idle:.16,listening:.28,thinking:1.05,speaking:.68,searching:.72,error:.18}[state]||.2;
- phase+=dt*speed*m;
- draw();
-}
-function draw(){
- if(!W)size();
- const r=W/2,t=time,cx=r,cy=r,P=cur.p,Sc=cur.s;
- const active=state==='speaking'?.23+.18*(.5+.5*Math.sin(t*5.4))+voiceLevel*.28:
-   state==='listening'?voiceLevel:state==='thinking'?.34:state==='searching'?.18:0;
- const breathe=state==='idle'?.014*Math.sin(t*.72):.012*Math.sin(t*1.1);
- const coreR=r*(state==='thinking'?.205:.225)*(1+breathe+active*.14);
- ctx.clearRect(0,0,W,W);
- let glow=ctx.createRadialGradient(cx,cy,coreR*.1,cx,cy,r*.94);
- glow.addColorStop(0,rgba(P,state==='idle'?.13:.18+active*.08));glow.addColorStop(.42,rgba(Sc,.08));glow.addColorStop(1,rgba(Sc,0));
- ctx.fillStyle=glow;ctx.fillRect(0,0,W,W);
-
- // Fine star dust and orbital paths keep the idle state alive without overpowering it.
- for(const p of parts){
-  const a=p.a+phase*p.sp*(state==='thinking'?2.2:1),d=r*p.rad*(1+(state==='listening'?voiceLevel*.035:0));
-  const x=cx+Math.cos(a)*d,y=cy+Math.sin(a)*d*.73,tw=.5+.5*Math.sin(t*1.2+p.ph);
-  ctx.fillStyle=rgba(p.depth>.55?Sc:P,.13+tw*.25);
-  ctx.beginPath();ctx.arc(x,y,r*.0025*p.sz*(.75+tw),0,TAU);ctx.fill();
- }
- ctx.save();ctx.translate(cx,cy);ctx.lineCap='round';ctx.lineJoin='round';
- if(state==='idle'){
-  for(let i=0;i<3;i++){ctx.save();ctx.rotate(phase*(i%2?-.45:.62)+i*.62);ctx.beginPath();ctx.ellipse(0,0,r*(.38+i*.115),r*(.135+i*.043),0,0,TAU);
-   ctx.strokeStyle=rgba(i===1?Sc:P,.2-i*.035);ctx.lineWidth=Math.max(1,r*.0035);ctx.stroke();
-   const a=t*.18+i*2.1;ctx.beginPath();ctx.arc(Math.cos(a)*r*(.38+i*.115),Math.sin(a)*r*(.135+i*.043),r*.009,0,TAU);
-   ctx.fillStyle=rgba(P,.74);ctx.shadowColor=rgba(P,.8);ctx.shadowBlur=r*.035;ctx.fill();ctx.restore();}
- }else if(state==='listening'){
-  for(let i=0;i<4;i++){const q=(t*.2+i*.25)%1,rr=coreR*(1.45+q*3.3+voiceLevel*.16);
-   ctx.beginPath();ctx.ellipse(0,0,rr,rr*.72,0,0,TAU);ctx.strokeStyle=rgba(P,(1-q)*(.07+voiceLevel*.31));ctx.lineWidth=Math.max(1,r*.004);ctx.stroke();}
-  for(let i=0;i<48;i++){const a=i/48*TAU+phase*.1,wave=.5+.5*Math.sin(a*7+t*2.2),len=r*(.012+voiceLevel*(.022+wave*.075));
-   ctx.beginPath();ctx.moveTo(Math.cos(a)*r*.36,Math.sin(a)*r*.36);ctx.lineTo(Math.cos(a)*(r*.36+len),Math.sin(a)*(r*.36+len));
-   ctx.strokeStyle=rgba(P,.12+voiceLevel*(.25+wave*.42));ctx.lineWidth=Math.max(1,r*.0045);ctx.stroke();}
- }else if(state==='thinking'){
-  for(let layer=0;layer<3;layer++){const rr=r*(.39+layer*.105),rot=-phase*(layer%2?1:-1)+layer*.36;
-   ctx.save();ctx.rotate(rot);ctx.beginPath();
-   for(let i=0;i<6;i++){const a=i/6*TAU-Math.PI/2,x=Math.cos(a)*rr,y=Math.sin(a)*rr;i?ctx.lineTo(x,y):ctx.moveTo(x,y)}
-   ctx.closePath();ctx.setLineDash(layer===1?[r*.018,r*.035]:[]);ctx.strokeStyle=rgba(layer===1?Sc:P,.18+layer*.055);ctx.lineWidth=Math.max(1,r*.004);ctx.stroke();ctx.setLineDash([]);
-   for(let i=0;i<6;i++){const a=i/6*TAU-Math.PI/2,x=Math.cos(a)*rr,y=Math.sin(a)*rr;
-    ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(x,y);ctx.strokeStyle=rgba(Sc,.09+layer*.025);ctx.lineWidth=Math.max(1,r*.002);ctx.stroke();
-    ctx.beginPath();ctx.arc(x,y,r*(.007+layer*.001),0,TAU);ctx.fillStyle=rgba(i%2?P:Sc,.52);ctx.fill();}
-   ctx.restore();}
- }else if(state==='speaking'){
-  for(let i=0;i<3;i++){const q=(t*.34+i/3)%1,rr=coreR*(1.45+q*4.15);
-   ctx.beginPath();ctx.arc(0,0,rr,0,TAU);ctx.strokeStyle=rgba(P,(1-q)*(.15+active*.2));ctx.lineWidth=Math.max(1,r*.005);ctx.stroke();}
-  for(let i=0;i<72;i++){const a=i/72*TAU+phase*.08,wave=.5+.5*Math.sin(i*.83-t*5.2),len=r*(.018+active*(.025+wave*.095));
-   ctx.beginPath();ctx.moveTo(Math.cos(a)*r*.38,Math.sin(a)*r*.38);ctx.lineTo(Math.cos(a)*(r*.38+len),Math.sin(a)*(r*.38+len));
-   ctx.strokeStyle=rgba(i%3?P:Sc,.22+active*(.24+wave*.46));ctx.lineWidth=Math.max(1,r*.0048);ctx.stroke();}
- }else if(state==='searching'){
-  ctx.save();ctx.rotate(-phase*.26);ctx.beginPath();ctx.ellipse(0,0,r*.64,r*.39,0,0,TAU);ctx.strokeStyle=rgba(P,.26);ctx.lineWidth=Math.max(1,r*.005);ctx.stroke();
-  const scan=(t*.25)%1,scanX=-r*.58+scan*r*1.16;ctx.beginPath();ctx.moveTo(scanX,-r*.25);ctx.lineTo(scanX,r*.25);
-  ctx.strokeStyle=rgba(Sc,.72);ctx.lineWidth=Math.max(1,r*.008);ctx.shadowColor=rgba(Sc,.8);ctx.shadowBlur=r*.05;ctx.stroke();ctx.restore();
- }else if(state==='error'){
-  ctx.rotate(Math.sin(t*4)*.015);ctx.beginPath();ctx.arc(0,0,r*.57,phase*.3,phase*.3+TAU*.83);ctx.strokeStyle=rgba(P,.48);ctx.lineWidth=Math.max(1,r*.008);ctx.stroke();
-  ctx.beginPath();ctx.arc(0,0,r*.64,phase*.3+Math.PI,phase*.3+Math.PI*1.76);ctx.strokeStyle=rgba(Sc,.3);ctx.stroke();
- }
- ctx.restore();
-
- // A luminous, faceted energy body replaces the previous smile-shaped sphere.
- const core=ctx.createRadialGradient(cx-coreR*.32,cy-coreR*.38,coreR*.04,cx,cy,coreR*1.12);
- core.addColorStop(0,'rgba(245,254,255,.98)');core.addColorStop(.16,rgba(P,.97));core.addColorStop(.57,rgba(Sc,.88));core.addColorStop(1,'rgba(8,18,31,.96)');
- ctx.save();ctx.shadowColor=rgba(P,.34+active*.26);ctx.shadowBlur=coreR*(state==='idle'?.38:.62);ctx.fillStyle=core;
- ctx.beginPath();ctx.arc(cx,cy,coreR,0,TAU);ctx.fill();ctx.restore();
- ctx.save();ctx.beginPath();ctx.arc(cx,cy,coreR*.96,0,TAU);ctx.clip();
- for(let i=-2;i<=2;i++){const yy=cy+i*coreR*.34,span=Math.sqrt(Math.max(.04,1-(i*.17)**2))*coreR;
-  ctx.beginPath();ctx.ellipse(cx,yy,span,coreR*(.09+Math.abs(i)*.012),phase*.18,0,TAU);
-  ctx.strokeStyle=rgba(i%2?Sc:P,.11+active*.08);ctx.lineWidth=Math.max(1,r*.003);ctx.stroke();}
- const shine=ctx.createRadialGradient(cx-coreR*.37,cy-coreR*.42,0,cx-coreR*.26,cy-coreR*.32,coreR*.8);
- shine.addColorStop(0,'rgba(255,255,255,.56)');shine.addColorStop(1,'rgba(255,255,255,0)');ctx.fillStyle=shine;ctx.fillRect(cx-coreR,cy-coreR,coreR*2,coreR*2);
- ctx.restore();
- ctx.beginPath();ctx.arc(cx,cy,coreR*1.06,0,TAU);ctx.strokeStyle=rgba(P,.35+active*.25);ctx.lineWidth=Math.max(1,r*.003);ctx.stroke();
-}
-addEventListener('resize',()=>{W=0});
+let state='idle';
 const status=document.getElementById('status');
 function setState(s){state=S[s]?s:'idle';const label=S[state].l;status.textContent=label;status.classList.toggle('err',state==='error');
  document.getElementById('coreStage').dataset.state=state;document.getElementById('coreStatus').textContent=label.toUpperCase();
  window.dispatchEvent(new CustomEvent('nova:state',{detail:{state}}));}
-seed();setState('idle');requestAnimationFrame(frame);
+setState('idle');
 
 // ---------- Navigation (right-side drawer) ----------
 const ic={mic:'M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11z',
@@ -758,6 +699,8 @@ function planned(p){
  <div class="label">Planned scope</div><div class="cards">${p.f.map(([t,d,i])=>`<div class="fcard"><div class="fdot">${svg(i)}</div><div><h3>${t}</h3><p>${d}</p><span class="st">Not available yet</span></div></div>`).join('')}</div>
  ${p.composer?`<div class="composer" aria-hidden="true"><input disabled placeholder="Chat is not connected yet"><button disabled tabindex="-1"></button></div>`:''}
  <div class="empty"><div class="ring"></div>${p.e}</div></div>`;}
+// Keep ids/keys in sync with src/avatar/AvatarRegistry.js (tests enforce this).
+const AVATAR_KEY='nova.avatar.selected',AV=[['a','NOVA Avatar A','Original NOVA','/assets/avatar/nova-a-preview.webp'],['b','NOVA Avatar B','AvatarSample_B','/assets/avatar/nova-b-preview.webp']];
 function settings(){
  const providers=['auto','openrouter','openai','claude','gemini','deepseek','groq','apinex'];
  const modelOptions={
@@ -776,8 +719,10 @@ function settings(){
   <div class="settings-grid">
    <section class="sec"><div class="label">Appearance & motion</div>
     <label class="row"><span class="setting-copy"><strong>Reduced motion</strong><small>Keep the interface calm and conserve battery.</small></span><input class="sw" type="checkbox" id="rm" ${opts.reduced?'checked':''} aria-label="Reduced motion"></label>
-    <div class="setting-copy"><strong>Orb particle detail</strong><small>Adjust visual detail and rendering load.</small></div>
-    <div class="chips" id="dens" style="padding:0"></div>
+   </section>
+   <section class="sec"><div class="label">Avatar</div>
+    <div class="avatar-pick" id="avatarPick" role="radiogroup" aria-label="NOVA avatar">${AV.map(([id,name,sub,img])=>`<button class="avatar-opt" type="button" role="radio" aria-checked="false" data-avatar="${id}" aria-label="${name}"><img src="${img}" alt="" width="48" height="48" loading="lazy"><span><strong>${name}</strong><small>${sub}</small></span></button>`).join('')}</div>
+    <div class="avatar-msg helper" id="avatarMsg" role="status" aria-live="polite"></div>
    </section>
    <section class="sec"><div class="label">AI connection</div>
     <label class="setting-field"><span class="setting-copy"><strong>Preferred provider</strong><small>Choose a provider configured on your NOVA server.</small></span>
@@ -803,11 +748,21 @@ function settings(){
    </section>
   </div>
  </div>`;
- const saveVisual=()=>{try{localStorage.setItem('nova.visual',JSON.stringify({reduced:opts.reduced,count:opts.count}))}catch{toast('Could not save appearance settings.')};document.body.classList.toggle('reduce-motion',opts.reduced)};
+ const saveVisual=()=>{try{localStorage.setItem('nova.visual',JSON.stringify({reduced:opts.reduced}))}catch{toast('Could not save appearance settings.')};document.body.classList.toggle('reduce-motion',opts.reduced)};
  document.getElementById('rm').onchange=e=>{opts.reduced=e.target.checked;saveVisual()};
- const density=document.getElementById('dens');
- [['Low',20],['Balanced',40],['High',70]].forEach(([label,count])=>{const b=document.createElement('button');b.className='chip';b.type='button';b.textContent=label;b.setAttribute('aria-pressed',opts.count===count);
-  b.onclick=()=>{opts.count=count;seed();saveVisual();density.querySelectorAll('.chip').forEach(x=>x.setAttribute('aria-pressed',x===b?'true':'false'))};density.append(b)});
+ const avBtns=[...document.querySelectorAll('#avatarPick .avatar-opt')],avMsg=document.getElementById('avatarMsg'),avCtl=()=>window.NOVA2&&window.NOVA2.avatarCtl,avName=id=>(AV.find(x=>x[0]===id)||AV[0])[1];
+ const avSaved=()=>{try{return localStorage.getItem(AVATAR_KEY)==='b'?'b':'a'}catch{return 'a'}};
+ const avPaint=(note,err,alt)=>{if(!document.body.contains(avMsg))return;const c=avCtl(),st=c&&c.status,cur=st&&st.phase==='ready'&&st.avatarId?st.avatarId:avSaved();
+  avBtns.forEach(b=>b.setAttribute('aria-checked',String(b.dataset.avatar===cur)));avMsg.classList.toggle('err',!!err);avMsg.textContent=note||'';
+  if(alt){const b=document.createElement('button');b.type='button';b.className='btn';b.textContent='Use '+avName(alt);b.onclick=()=>avPick(alt);avMsg.append(b)}};
+ async function avPick(id){const c=avCtl();avBtns.forEach(b=>b.disabled=true);
+  try{if(!c){try{localStorage.setItem(AVATAR_KEY,id)}catch{toast('Could not save avatar choice.')}avPaint(avName(id)+' saved. It appears when the 3D avatar starts.')}
+   else{avMsg.textContent='Switching to '+avName(id)+'…';const r=await c.selectAvatar(id);
+    if(r.ok)avPaint(avName(id)+' is ready.');else avPaint(r.error||avName(id)+' could not be loaded.',true,r.alternative)}}
+  catch(e){avPaint('Could not switch avatar.',true)}finally{avBtns.forEach(b=>b.disabled=false)}}
+ avBtns.forEach(b=>b.onclick=()=>avPick(b.dataset.avatar));avPaint();
+ if(!window.__avStatusBound){window.__avStatusBound=true;addEventListener('nova:avatar-status',()=>{const m=document.getElementById('avatarMsg');if(m&&window.__avRepaint)window.__avRepaint()})}
+ window.__avRepaint=()=>{const st=avCtl()&&avCtl().status;avPaint(st&&st.phase==='fallback'?st.message:st&&st.phase==='loading'?st.message:'',st&&st.phase==='fallback',st&&st.phase==='fallback'?st.alternative:null)};
  const modelSelect=document.getElementById('model');
  const fillModels=(items,selected)=>{modelSelect.innerHTML=items.map(([v,n])=>`<option value="${v}">${n}</option>`).join('');modelSelect.value=items.some(x=>x[0]===selected)?selected:items[0][0];cfg.model=modelSelect.value;sv('cfg',cfg)};
  async function loadApinexModels(force=false){
@@ -1070,7 +1025,7 @@ function setPic(f){if(!f)return;const i=new Image();i.onload=()=>{const c=docume
 function setLang(l){cfg.lang=l;sv('cfg',cfg);updHeader();micUI();setState(state);render(window.PG)}
 async function testProv(){const b=$('#tb');b.classList.add('busy');try{if(cfg.provider==='auto'){const d=await(await fetch(API_BASE+'/api/status')).json();const n=Object.values(d.providers||{}).filter(Boolean).length;if(!n)throw new Error('No provider API keys are configured.');toast('Automatic fallback ready · '+n+' providers configured.')}else{await api('/api/test',{provider:cfg.provider},0);toast(cfg.provider+' works.')}}catch(e){toast(cfg.provider+': '+e.message)}b.classList.remove('busy')}
 $('#micBtn').onclick=()=>A.voice?stopVoice():startVoice();
-$('#orb').onclick=()=>{if(state==='speaking')interrupt()};
+$('#coreStage').onclick=()=>{if(state==='speaking')interrupt()};
 addEventListener('pagehide',()=>{if(A.rec)try{A.rec.abort()}catch{}});
 updHeader();micUI();setState('idle');
 </script>
@@ -1277,8 +1232,8 @@ const vb=document.createElement('canvas');vb.id='vbg';vb.setAttribute('aria-hidd
 const P={idle:[.25,.35,[103,232,249]],listening:[.6,.8,[94,234,212]],thinking:[.9,1.9,[167,139,250]],speaking:[.8,1.2,[125,211,252]],searching:[.5,1.3,[103,232,249]],error:[.3,.4,[251,113,133]]};
 let w=0,h=0,T=0,lt=0,amp=.25,spd=.35,col=[103,232,249];
 const fit=()=>{const r=vb.getBoundingClientRect();w=vb.width=Math.max(1,r.width/2|0);h=vb.height=Math.max(1,r.height/2|0)};addEventListener('resize',()=>{w=0});
-(function loop(n){requestAnimationFrame(loop);if(document.hidden||opts.reduced||!$('#v-voice').classList.contains('on')||n-lt<33)return;const dt=Math.min((n-lt)/1000,.1);lt=n;if(!w)fit();
- const p=P[state]||P.idle,k=1-Math.exp(-dt*3);amp+=((p[0]+(state==='listening'?voiceLevel*.6:0))-amp)*k;spd+=(p[1]-spd)*k;for(let i=0;i<3;i++)col[i]+=(p[2][i]-col[i])*k;T+=dt*spd;
+(function loop(n){requestAnimationFrame(loop);if(document.hidden||opts.reduced||document.body.classList.contains('avatar-live')||!$('#v-voice').classList.contains('on')||n-lt<33)return;const dt=Math.min((n-lt)/1000,.1);lt=n;if(!w)fit();
+ const p=P[state]||P.idle,k=1-Math.exp(-dt*3);amp+=((p[0]+0)-amp)*k;spd+=(p[1]-spd)*k;for(let i=0;i<3;i++)col[i]+=(p[2][i]-col[i])*k;T+=dt*spd;
  c.clearRect(0,0,w,h);for(let j=0;j<5;j++){c.beginPath();for(let x=0;x<=w;x+=6){const u=x/w,y=h*(.26+.12*j)+Math.sin(u*5+T+j*1.3)*h*.18*amp+Math.sin(u*11-T*1.4+j)*h*.06*amp;x?c.lineTo(x,y):c.moveTo(x,y)}
   c.strokeStyle=`rgba(${col[0]|0},${col[1]|0},${col[2]|0},${.06+.06*amp})`;c.lineWidth=2+j;c.stroke()}})(0);
 // ---- Research ----
@@ -1306,12 +1261,10 @@ window.NP={allow(id,v){allowed[id]=v;sv('apps',allowed)},open(id){const a=APPS.f
 })();
 </script>
 <script>
-// NOVA add-on 3: new large plasma-sphere home animation and animated NOVA letters
+// NOVA add-on 3: animated NOVA letters
 (()=>{
 const css=`
-#orb{width:min(124vw,76vh,780px)!important;max-width:none!important}
 .stage{overflow:visible;min-height:min(62vh,560px)}
-.core-center{display:none!important}
 .core-state{top:auto!important;bottom:3%}
 .wordmark{position:relative;display:inline-flex!important;gap:.22em;font-size:24px!important;letter-spacing:0!important;padding-left:0!important;background:none!important;-webkit-background-clip:border-box!important;background-clip:border-box!important;color:inherit!important;animation:none!important;filter:none!important}
 .launch-word{display:inline-flex;gap:.3em;letter-spacing:0!important;padding-left:0!important}
@@ -1325,36 +1278,6 @@ const css=`
 document.head.append(Object.assign(document.createElement('style'),{textContent:css}));
 const split=e=>{if(!e||e.dataset.n3)return;e.dataset.n3=1;e.innerHTML=[...e.textContent.trim()].map((ch,i)=>`<i style="--d:${i}">${ch}</i>`).join('')};
 split($('.wordmark'));split($('.launch-word'));
-// ---- plasma sphere: 3D point cloud + constellation links + energy halo, all driven by the real state ----
-const N=240,pts=[],edges=[],pr=new Array(N),TAUv=Math.PI*2;
-for(let i=0;i<N;i++){const y=1-2*(i+.5)/N,rr=Math.sqrt(1-y*y),a=i*2.399963;pts.push({x:Math.cos(a)*rr,y,z:Math.sin(a)*rr,ph:(i*7.31)%6.28})}
-{const seen=new Set();for(let i=0;i<N;i++){const d=[];for(let j=0;j<N;j++)if(j!==i)d.push([pts[i].x*pts[j].x+pts[i].y*pts[j].y+pts[i].z*pts[j].z,j]);d.sort((a,b)=>b[0]-a[0]);
- for(let k=0;k<2;k++){const j=d[k][1],key=i<j?i+'-'+j:j+'-'+i;if(!seen.has(key)){seen.add(key);edges.push([i,j])}}}}
-let E=0;
-draw=function(){
- if(!W)size();
- const r=W/2,t=time,cx=r,cy=r,P=cur.p,Sc=cur.s;
- const tgt=state==='speaking'?.4+.3*(.5+.5*Math.sin(t*6.3))+voiceLevel*.1:state==='listening'?.15+voiceLevel*.85:state==='thinking'?.55:state==='searching'?.3:state==='error'?.1:.05;
- E+=(tgt-E)*.1;
- const R=r*.5*(1+.03*Math.sin(t*1.1)+E*.08);
- ctx.clearRect(0,0,W,W);
- let g=ctx.createRadialGradient(cx,cy,0,cx,cy,r);g.addColorStop(0,rgba(P,.24+E*.22));g.addColorStop(.45,rgba(Sc,.09+E*.06));g.addColorStop(1,rgba(Sc,0));ctx.fillStyle=g;ctx.fillRect(0,0,W,W);
- if(state==='listening'||state==='speaking')for(let i=0;i<3;i++){const q=(t*.3+i/3)%1;ctx.beginPath();ctx.arc(cx,cy,R*(1.1+q*.75),0,TAUv);ctx.strokeStyle=rgba(P,(1-q)*(.1+E*.35));ctx.lineWidth=Math.max(1,r*.004);ctx.stroke()}
- ctx.lineCap='round';
- for(let i=0;i<96;i++){const a=i/96*TAUv+phase*.15,w=.5+.5*Math.sin(i*.9-t*(state==='speaking'?7:2.5)+Math.sin(i*.3)*2),len=r*(.012+E*.09*w),r0=R*1.2;
-  ctx.beginPath();ctx.moveTo(cx+Math.cos(a)*r0,cy+Math.sin(a)*r0);ctx.lineTo(cx+Math.cos(a)*(r0+len),cy+Math.sin(a)*(r0+len));ctx.strokeStyle=rgba(i%3?P:Sc,.16+E*.5*w);ctx.lineWidth=Math.max(1,r*.0045);ctx.stroke()}
- const cr=R*(.52+E*.12);g=ctx.createRadialGradient(cx,cy,0,cx,cy,cr);g.addColorStop(0,'rgba(255,255,255,.95)');g.addColorStop(.25,rgba(P,.75));g.addColorStop(.6,rgba(Sc,.28));g.addColorStop(1,rgba(Sc,0));ctx.fillStyle=g;ctx.beginPath();ctx.arc(cx,cy,cr,0,TAUv);ctx.fill();
- const ay=phase*.8,ax=.38+.12*Math.sin(t*.25),cY=Math.cos(ay),sY=Math.sin(ay),cX=Math.cos(ax),sX=Math.sin(ax),scan=state==='searching'?Math.sin(t*1.7):9;
- for(let i=0;i<N;i++){const p=pts[i],dp=1+((state==='speaking'||state==='listening')?.16*E*Math.sin(p.ph*2+t*7+p.y*6):.025*Math.sin(t*.9+p.ph))+(state==='error'?.03*Math.sin(t*40+p.ph):0);
-  const x=p.x*dp,y=p.y*dp,z=p.z*dp,x2=x*cY+z*sY,z2=-x*sY+z*cY,y2=y*cX-z2*sX,z3=y*sX+z2*cX,f=1/(1-z3*.28);
-  pr[i]={x:cx+x2*R*f,y:cy+y2*R*f,z:z3,f,b:Math.max(0,1-Math.abs(p.y-scan)*5)}}
- ctx.lineWidth=Math.max(1,r*.0025);const eo=state==='thinking'?.36:state==='idle'?.12:.18+E*.1;
- for(const e of edges){const a=pr[e[0]],b=pr[e[1]],z=(a.z+b.z)/2,al=eo*(.25+.75*(z+1)/2)+(a.b+b.b)*.12;ctx.strokeStyle=rgba(z>0?P:Sc,al);ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke()}
- for(let i=0;i<N;i++){const q=pr[i],d=(q.z+1)/2,s=r*.0058*q.f*(.7+d*.9+E*.6+q.b*1.5);ctx.fillStyle=rgba(i%4?P:Sc,.25+d*.6+q.b*.4);ctx.beginPath();ctx.arc(q.x,q.y,s,0,TAUv);ctx.fill()}
- for(let i=0;i<3;i++){ctx.save();ctx.translate(cx,cy);ctx.rotate(i*1.05+phase*(i%2?-.5:.4));const rx=R*(1.22+i*.1),ry=R*(.34+i*.07);
-  ctx.beginPath();ctx.ellipse(0,0,rx,ry,0,0,TAUv);ctx.strokeStyle=rgba(i===1?Sc:P,.12+E*.15+(state==='thinking'?.15:0));ctx.lineWidth=Math.max(1,r*.003);ctx.stroke();
-  const a=t*(.6+i*.25)*(state==='thinking'?3:1)+i*2;ctx.beginPath();ctx.arc(Math.cos(a)*rx,Math.sin(a)*ry,r*.011,0,TAUv);ctx.fillStyle=rgba(P,.95);ctx.shadowColor=rgba(P,1);ctx.shadowBlur=r*.04;ctx.fill();ctx.restore()}
-};
 })();
 </script>
 <script>
@@ -1379,5 +1302,16 @@ if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("/sw.js");
   });
 }
+</script>
+<script>
+/* NOVA liquid glass: keep the glass layer last in the cascade (later add-on styles are injected by script) and let the ripple start
+   where the finger lands. One delegated passive listener; no per-button work and no timers. */
+(function(){const lg=document.getElementById('liquid-glass');if(!lg)return;
+ const last=()=>{if(document.head.lastElementChild!==lg)document.head.append(lg)};last();
+ new MutationObserver(last).observe(document.head,{childList:true});
+ const SEL='.btn,.iconbtn,.chip,.avatar-opt,.n2-tool,.n2-seg button,.composer button,#nova2Panel button,.mic.voice-button';
+ addEventListener('pointerdown',e=>{const b=e.target&&e.target.closest&&e.target.closest(SEL);if(!b||b.disabled)return;const r=b.getBoundingClientRect();if(!r.width||!r.height)return;
+  b.style.setProperty('--lg-x',((e.clientX-r.left)/r.width*100).toFixed(1)+'%');b.style.setProperty('--lg-y',((e.clientY-r.top)/r.height*100).toFixed(1)+'%')},{passive:true,capture:true});
+})();
 </script>
 </body></html>

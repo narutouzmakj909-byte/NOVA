@@ -2,7 +2,12 @@ node_modules/
 .env
 .env.*
 !.env.example
-/android/
+# Android project is version-controlled; generated/local files are excluded by android/.gitignore.
+
 www/
 vendor/
 *.log
+
+/gradle.properties
+/local.properties
+/.gitignore.before-local-ignore

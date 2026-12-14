@@ -1,5 +1,5 @@
 // NOVA 2.0 bootstrap (classic script, loaded after the existing app). Everything here is additive:
-// if any part fails, NOVA keeps working exactly like 1.x (orb, legacy voice path, legacy chat flow).
+// if any part fails, NOVA keeps working exactly like 1.x (clean avatar-unavailable state, legacy voice path, legacy chat flow).
 (function () {
   'use strict';
   const $ = (s, r = document) => r.querySelector(s);
@@ -50,10 +50,12 @@
 #avatarLayer::before{content:'';position:absolute;left:0;right:0;top:0;height:16%;background:linear-gradient(to bottom,#050a14c0,#050a1400);z-index:1;pointer-events:none}
 body.avatar-live #avatarLayer{visibility:visible}
 body.avatar-live header,body.avatar-live main{position:relative;z-index:2;background:transparent}
-body.avatar-live #coreStage #orb,body.avatar-live #coreStage .core-center{display:none}
 body.avatar-live #coreStage{background:transparent;pointer-events:none;min-height:0}
 @media (max-height:480px){#coreStage{min-height:96px}body.avatar-live #coreStage{min-height:0}}
-#coreStage.avatar-on #orb,#coreStage.avatar-on .core-center{opacity:0;transition:opacity .45s}
+#coreStage .avatar-off{position:relative;z-index:2;display:grid;justify-items:center;gap:8px;max-width:min(86vw,360px);padding:16px 18px;text-align:center;color:#cfe9f5;font:13px/1.45 Inter,system-ui,sans-serif;border:1px solid #6fd3f522;border-radius:16px;background:#0b1424d9;pointer-events:auto}
+#coreStage .avatar-off[hidden]{display:none}
+#coreStage .avatar-off strong{font:600 14px 'Space Grotesk',sans-serif}
+#coreStage .avatar-off button{min-height:40px;padding:8px 16px}
 #nova2Panel{width:min(100%,560px);margin:6px auto 16px;position:relative;z-index:1;font:13px/1.45 Inter,system-ui,sans-serif;color:#cfe9f5;background:#0b1424cc;border:1px solid #6fd3f522;border-radius:14px;backdrop-filter:blur(8px)}
 #nova2Panel>summary{cursor:pointer;list-style:none;padding:9px 14px;display:flex;gap:8px;align-items:center;min-height:40px}
 #nova2Panel>summary::-webkit-details-marker{display:none}
@@ -81,7 +83,7 @@ body.avatar-live #coreStage{background:transparent;pointer-events:none;min-heigh
     canvas.setAttribute('aria-label', 'NOVA 3D avatar');
     const chip = document.createElement('div'); chip.className = 'av-chip'; chip.id = 'avChip'; chip.hidden = true; chip.setAttribute('role', 'status'); stage.appendChild(chip);
     const d = document.createElement('details'); d.id = 'nova2Panel';
-    d.innerHTML = `<summary><i class="dot" id="n2dot"></i><span class="sum" id="n2sum">NOVA 2.0 · ready</span></summary>
+    d.innerHTML = `<summary><i class="dot" id="n2dot"></i><span class="sum" id="n2sum">NOVA · ready</span></summary>
 <div class="body">
  <div><h4>Agent activity</h4><div class="kv" id="n2act"></div><ul id="n2steps"></ul></div>
  <div><h4>Avatar</h4><div class="note" id="n2av">Starting…</div>
@@ -111,7 +113,7 @@ body.avatar-live #coreStage{background:transparent;pointer-events:none;min-heigh
       $('#n2act').innerHTML = kv.map(([k, v]) => `<b>${k}</b><span>${esc(v)}</span>`).join('');
       $('#n2steps').innerHTML = act.done.map(s => `<li>✓ ${esc(s)}</li>`).join('') + act.errors.map(s => `<li class="err">✗ ${esc(s)}</li>`).join('');
       $('#n2dot').className = 'dot' + (act.status === 'running' ? ' busy' : act.status === 'error' ? ' err' : '');
-      $('#n2sum').textContent = act.status === 'running' ? `${act.step || 'Working'}${act.tool ? ' · ' + act.tool : ''}` : (NOVA2.avatarLine || 'NOVA 2.0 · ready');
+      $('#n2sum').textContent = act.status === 'running' ? `${act.step || 'Working'}${act.tool ? ' · ' + act.tool : ''}` : (NOVA2.avatarLine || 'NOVA · ready');
     };
     window.addEventListener('nova:agent', e => {
       const d = e.detail;
@@ -131,8 +133,8 @@ body.avatar-live #coreStage{background:transparent;pointer-events:none;min-heigh
       $('#n2av').textContent = s.message + (s.model ? ` · ${s.model.name} (${s.model.kind.toUpperCase()}, lip sync: ${s.model.lipSync}${s.model.missing && s.model.missing.length ? '; no ' + s.model.missing.join('/') + ' expression' : ''}${s.model.stats ? '; ' + s.model.stats.triangles.toLocaleString() + ' triangles' : ''})${s.model.warnings && s.model.warnings.length ? ' ⚠ ' + s.model.warnings.join('; ') : ''}` : '');
       $('#n2rm').hidden = !(s.model && s.model.source === 'device');
       const chip = $('#avChip');
-      if (chip) { const show = s.phase === 'loading' || s.phase === 'no-model' || s.phase === 'fallback'; chip.hidden = !show; chip.classList.toggle('err', s.phase === 'fallback'); chip.textContent = s.phase === 'loading' ? s.message : s.phase === 'no-model' ? 'No 3D model installed yet — showing the orb' : 'Fallback: 3D avatar unavailable — showing the NOVA orb'; }
-      NOVA2.avatarLine = s.phase === 'ready' ? 'NOVA 2.0 · 3D avatar' : 'NOVA 2.0 · orb mode';
+      if (chip) { chip.hidden = s.phase !== 'loading'; chip.classList.remove('err'); chip.textContent = s.phase === 'loading' ? s.message : ''; }
+      NOVA2.avatarLine = s.phase === 'ready' ? 'NOVA · 3D avatar' : 'NOVA · avatar unavailable';
       render();
     };
     $('#n2q').value = av.settings.quality;
@@ -343,9 +345,9 @@ body.avatar-live #coreStage{background:transparent;pointer-events:none;min-heigh
     };
     NOVA2.avatarCtl = new AvatarController({ stage: ui.stage, canvas: ui.canvas, layer: ui.layer, getInsets: NOVA2.measureInsets, audioManager: NOVA2.audio });
     { const vv = document.getElementById('v-voice');
-      const sync = () => { const on = !!(vv && vv.classList.contains('on')); document.body.classList.toggle('nova-voice-view', on); };
+      const sync = () => { const on = !!(vv && vv.classList.contains('on')); document.body.classList.toggle('nova-voice-view', on); if (NOVA2.avatarCtl) NOVA2.avatarCtl.setActive(on); };   // no rendering behind chat/settings pages
       if (vv) new MutationObserver(sync).observe(vv, { attributes: true, attributeFilter: ['class'] });
-      sync(); NOVA2.avatarCtl.setActive(true); }
+      sync(); }
     wirePanel(ui);
     NOVA2.ready = true;
 

@@ -3,11 +3,20 @@ import { computeFraming, landmarksFromBones, fadeBand } from './framing.js';
 // handles WebGL context loss, and disposes all GPU resources.
 import { PerformanceMonitor } from './PerformanceMonitor.js';
 
+// pixelRatio is a ceiling, maxPixels a per-frame budget: the render resolution adapts to the screen so big phones never
+// render native-resolution frames, while small screens keep a sharp image. Never 4K on low-memory devices.
 export const QUALITY = {
-  LOW:    { pixelRatio: 1,   antialias: false, fps: 30, shadows: false },
-  MEDIUM: { pixelRatio: 1.5, antialias: true,  fps: 45, shadows: false },
-  HIGH:   { pixelRatio: 2,   antialias: true,  fps: 60, shadows: false }
+  LOW:    { pixelRatio: 1.25, maxPixels: 1.0e6, antialias: false, fps: 30, shadows: false },
+  MEDIUM: { pixelRatio: 1.75, maxPixels: 2.0e6, antialias: true,  fps: 45, shadows: false },
+  HIGH:   { pixelRatio: 2,    maxPixels: 3.6e6, antialias: true,  fps: 60, shadows: false }
 };
+export const IDLE_FPS = 24;   // resting avatar (breathing, blinking) does not need the full frame rate
+
+// Pure (unit-tested): CSS size + device pixel ratio + quality tier -> renderer pixel ratio.
+export function computePixelRatio({ dpr = 1, width, height, quality }) {
+  const q = QUALITY[quality] || QUALITY.MEDIUM, area = Math.max(1, (width || 1) * (height || 1));
+  return Math.max(0.75, Math.min(dpr || 1, q.pixelRatio, Math.sqrt(q.maxPixels / area)));
+}
 
 export function detectWebGL() {
   try {
@@ -30,7 +39,7 @@ export class AvatarRenderer {
     this.perf = new PerformanceMonitor({ targetFps: QUALITY[this.qualityName].fps, quality: this.qualityName,
       onDowngrade: (q, why) => { this.setQuality(q); onAutoQuality(q, why); } });
     this.updaters = new Set();
-    this.visible = true; this.running = false; this.lastDraw = 0; this.lastTick = 0; this.disposed = false;
+    this.idle = false; this.visible = true; this.running = false; this.lastDraw = 0; this.lastTick = 0; this.disposed = false;
   }
   async init() {
     if (!detectWebGL()) throw new Error('WebGL is not available');
@@ -64,7 +73,7 @@ export class AvatarRenderer {
     if (!this.renderer) return;
     const w = this.container.clientWidth, h = this.container.clientHeight;
     if (!w || !h) return;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, QUALITY[this.qualityName].pixelRatio));
+    this.renderer.setPixelRatio(computePixelRatio({ dpr: window.devicePixelRatio, width: w, height: h, quality: this.qualityName }));
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); this._applyFraming();
   }
@@ -77,6 +86,8 @@ export class AvatarRenderer {
     this.landmarks = landmarksFromBones({ boxTopY: box.max.y, chestY: chest ? chest.y : box.min.y + height * 0.67, upperArmX: arm ? arm.x : 0.11 });
     this.height = height; this._applyFraming();
   }
+  setIdle(on) { this.idle = !!on; }
+  get targetFps() { const f = QUALITY[this.qualityName].fps; return this.idle ? Math.min(f, IDLE_FPS) : f; }
   setActive(on) { this.active = !!on; this._sync(); }
   _applyFraming() {
     if (!this.landmarks || !this.camera) return;
@@ -89,6 +100,7 @@ export class AvatarRenderer {
       if (st) { st.setProperty('--fade-a', (fb.start * 100).toFixed(1) + '%'); st.setProperty('--fade-b', (fb.end * 100).toFixed(1) + '%'); } } catch { /* no DOM */ }
   }
   add(object) { this.scene.add(object); }
+  clearUpdaters() { this.updaters.clear(); }
   addUpdater(fn) { this.updaters.add(fn); return () => this.updaters.delete(fn); }
   start() { if (this.running || this.disposed) return; this.running = true; this.clock.getDelta(); this._loop(performance.now()); }
   stop() { this.running = false; if (this.raf) cancelAnimationFrame(this.raf); this.raf = 0; }
@@ -99,7 +111,7 @@ export class AvatarRenderer {
   _loop = now => {
     if (!this.running) return;
     this.raf = requestAnimationFrame(this._loop);
-    const minDt = 1000 / QUALITY[this.qualityName].fps;
+    const minDt = 1000 / this.targetFps;
     if (now - this.lastDraw < minDt - 2) return;      // FPS cap keeps mid-range phones cool
     this.lastDraw = now;
     const raw = this.clock.getDelta(); this.perf.sample(raw);

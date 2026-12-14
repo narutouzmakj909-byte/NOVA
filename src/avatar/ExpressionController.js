@@ -33,7 +33,7 @@ export class ExpressionController {
   constructor({ vrm = null, morphMeshes = [] } = {}) {
     this.vrm = vrm;
     this.morphMeshes = morphMeshes;   // meshes that have morphTargetDictionary (GLB path)
-    this.current = {}; this.target = {}; this.overlay = {};
+    this.current = {}; this.target = {}; this.overlay = {}; this.zero = new Set();
     this.speed = 7;                   // smoothing rate (1/s)
   }
   // Which logical expressions this model can actually show (used for honest status text).
@@ -52,7 +52,10 @@ export class ExpressionController {
   }
   setTargets(map) { this.target = { ...map }; }
   setOverlay(name, v) { this.overlay[name] = v; }
-  clearOverlay(names) { for (const n of names) delete this.overlay[n]; }
+  // Removing an overlay also writes 0 once: a VRM expression keeps its last weight, so without this a mouth that was open
+  // when speech ended would stay open.
+  clearOverlay(names) { for (const n of names) if (n in this.overlay) { delete this.overlay[n]; this.zero.add(n); } }
+  emotionLoad() { let m = 0; for (const n of EMOTIONS) if (n !== 'relaxed') m = Math.max(m, this.current[n] || 0); return m; }
 
   update(dt) {
     const k = 1 - Math.exp(-dt * this.speed);
@@ -62,6 +65,8 @@ export class ExpressionController {
     }
     const values = { ...this.current, ...this.overlay };
     for (const [name, v] of Object.entries(values)) this._apply(name, Math.max(0, Math.min(1, v)));
+    for (const n of this.zero) if (!(n in values)) this._apply(n, 0);
+    this.zero.clear();
   }
   _apply(name, v) {
     if (this.vrm && this.vrm.expressionManager) {
@@ -80,5 +85,5 @@ export class ExpressionController {
     }
     return out;
   }
-  reset() { this.target = {}; this.overlay = {}; }
+  reset() { this.target = {}; this.overlay = {}; this.zero.clear(); }
 }

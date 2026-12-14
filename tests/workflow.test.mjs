@@ -6,7 +6,12 @@ const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.ur
 
 test('workflow keeps the NOVA-AI-APK artifact and builds on the repository branches', () => {
   assert.match(wf, /name:\s*NOVA-AI-APK/); assert.match(wf, /app-debug\.apk/); assert.match(wf, /branches:\s*\[main, master\]/); assert.match(wf, /workflow_dispatch/);
-  assert.match(wf, /npx cap add android/); assert.match(wf, /npx cap sync android/); assert.match(wf, /assembleDebug/);
+  assert.match(wf, /Verify existing NOVA Android project/);
+  assert.match(wf, /android\/settings\.gradle/);
+  assert.match(wf, /android\/app\/build\.gradle/);
+  assert.doesNotMatch(wf, /npx cap add android/);
+  assert.match(wf, /npx cap sync android/);
+  assert.match(wf, /assembleDebug/);
 });
 test('every npm script the workflow calls exists', () => {
   for (const m of wf.matchAll(/npm run ([a-z:]+)/g)) assert.ok(pkg.scripts[m[1]], m[1]);
