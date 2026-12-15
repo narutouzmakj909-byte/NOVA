@@ -10,6 +10,8 @@ const { rateLimit } = require("./lib/ratelimit");
 const { streamChatToSse } = require("./lib/sse-chat");
 const { denyBackupFiles } = require("./lib/static-guard");
 const registry = require("./lib/registry");
+const nouhDatabase = require("./lib/nouh-database");
+const { mountNouhRoutes } = require("./lib/nouh-routes");
 
 const app = express();
 app.disable("x-powered-by");
@@ -59,6 +61,7 @@ const ttsLimit = rateLimit({ windowMs: 60000, max: 80 });
 const searchLimit = rateLimit({ windowMs: 60000, max: 30 });
 const testLimit = rateLimit({ windowMs: 60000, max: 8 });
 const realtimeLimit = rateLimit({ windowMs: 60000, max: 10 });
+mountNouhRoutes(app, { router, keys, db: nouhDatabase, rateLimit, accessToken: process.env.NOUH_ACCESS_TOKEN });
 
 const safeFail = (res, status, error) => res.status(status).json({ error });
 // Effective fallback policy: "auto" always falls back; an explicitly selected provider only when opted in.
