@@ -92,6 +92,7 @@ body.avatar-live #coreStage{background:transparent;pointer-events:none;min-heigh
   <input type="file" id="n2file" accept=".vrm,.glb" hidden></div>
  <div><h4>Voice</h4>
   <div class="row"><label><input type="checkbox" id="n2mute"> Mute NOVA's voice</label><button id="n2stop">Stop speaking</button></div>
+  <div class="row"><label><input type="checkbox" id="n2anime"> Anime Voice & expressions</label></div>
   <div class="row"><span>Speed</span><input type="range" id="n2speed" min="0.7" max="1.2" step="0.05"></div>
   <div class="row" id="n2exprow"><span>Expressiveness</span><input type="range" id="n2expr" min="0" max="1" step="0.05"><button id="n2exprst">Default</button></div>
   <div class="note">Voice Switch · Your three selected ElevenLabs voices are saved here. Switch profiles at any time.</div>
@@ -147,6 +148,8 @@ body.avatar-live #coreStage{background:transparent;pointer-events:none;min-heigh
 
     // voice controls
     const vs = NOVA2.voiceSettings, ve = NOVA2.voice;
+    $('#n2anime').checked = !!vs.anime;
+    $('#n2anime').onchange = e => { vs.setAnime(e.target.checked); };
     $('#n2mute').checked = vs.muted; $('#n2mute').onchange = e => { vs.setMuted(e.target.checked); if (e.target.checked) ve.stop(); };
     $('#n2stop').onclick = () => window.NOVA_BRIDGE.stopSpeech();
     $('#n2speed').value = vs.speed; $('#n2speed').oninput = e => vs.setSpeed(e.target.value);
@@ -218,7 +221,15 @@ body.avatar-live #coreStage{background:transparent;pointer-events:none;min-heigh
       const audio = new AudioManager(); audio.installUnlock();
       const voiceSettings = new VoiceSettings({ bridge });
       NOVA2.voiceSettings = voiceSettings; NOVA2.audio = audio;
-      NOVA2.voice = new VoiceEngine({ bridge, settings: voiceSettings, audio });
+      let animeDirector = null;
+    try {
+      const { AnimeVoiceDirector } = await import('/src/voice/anime/AnimeVoice.js');
+      animeDirector = new AnimeVoiceDirector({ settings: voiceSettings });
+    } catch (error) {
+      console.warn('[NOVA2] Anime voice director unavailable; using standard voice.', error);
+    }
+    NOVA2.animeDirector = animeDirector;
+    NOVA2.voice = new VoiceEngine({ bridge, settings: voiceSettings, audio, director: animeDirector });
       NOVA2.speech = new NovaSpeechRecognition({ lang: bridge.lang() });
       NOVA2.agent = new AgentCore({ bridge });
     } catch (e) { console.warn('[NOVA2] core modules failed, staying in 1.x mode', e); return; }
@@ -306,7 +317,22 @@ body.avatar-live #coreStage{background:transparent;pointer-events:none;min-heigh
             bridge.appendMessage('assistant', value);
           }
         },
-        onError: error => {
+        onAssistantResponse: async responseText => {
+        if (!NOVA2.geminiLive?.active || !responseText) return;
+        try {
+          await NOVA2.voice?.speak(responseText, {
+            isCurrent: () => !!NOVA2.geminiLive?.active
+          });
+        } catch (error) {
+          try {
+            bridge.toast(error?.message || 'Anime Voice could not speak.');
+          } catch {}
+        }
+      },
+      onAssistantInterrupt: () => {
+        NOVA2.voice?.stop();
+      },
+      onError: error => {
           bridge.setState('error');
           bridge.toast(error?.message || 'Gemini Live voice connection failed.');
         },

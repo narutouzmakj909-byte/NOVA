@@ -1,6 +1,7 @@
 // Glue: owns renderer + expression + animation + lip sync + state machine, connects them to real app events.
 // Never throws into the app: any failure shows a clean avatar-unavailable state (voice and chat keep working).
 import { AvatarStateMachine, StateProfiles, fromLegacy } from './AvatarState.js';
+import { EMOTION_AVATAR_STATE } from '../persona/emotions.js';
 import { AvatarRenderer, defaultQuality, QUALITY, detectWebGL } from './AvatarRenderer.js';
 import { ExpressionController } from './ExpressionController.js';
 import { AnimationController } from './AnimationController.js';
@@ -65,6 +66,13 @@ export class AvatarController {
       else if (e.detail.audio) this.lip.attach(e.detail.audio);
     });
     on(this.events, 'nova:audio-ended', () => { this._audio = null; if (this.lip) this.lip.stop(); });
+    // Emotion from what NOVA says (voice engine per spoken segment, Live transcript, typed replies). Weak or unknown emotions are ignored.
+    on(this.events, 'nova:emotion', e => {
+      const d = (e && e.detail) || {};
+      if (d.emotion === 'neutral') return this.sm.calm();
+      const state = EMOTION_AVATAR_STATE[d.emotion];
+      if (state && (d.intensity == null || d.intensity >= 0.35)) this.sm.react(state, Math.max(800, Math.min(8000, Number(d.ms) || 2400)));
+    });
     on(this.events, 'nova:agent', e => {
       const d = e.detail || {};
       if (d.type === 'done') this.sm.react(d.ok ? (d.localTool ? 'HAPPY' : 'IDLE') : 'CONFUSED');

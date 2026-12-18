@@ -1,7 +1,9 @@
 // Avatar state machine. States are driven by real app events (legacy NOVA states + agent results), never randomly.
 export const AvatarStates = Object.freeze({
   IDLE: 'IDLE', LISTENING: 'LISTENING', THINKING: 'THINKING', SEARCHING: 'SEARCHING',
-  SPEAKING: 'SPEAKING', HAPPY: 'HAPPY', SURPRISED: 'SURPRISED', CONFUSED: 'CONFUSED', ERROR: 'ERROR'
+  SPEAKING: 'SPEAKING', HAPPY: 'HAPPY', SURPRISED: 'SURPRISED', CONFUSED: 'CONFUSED', ERROR: 'ERROR',
+  // emotional reactions (src/persona): short-lived, shown on top of the real state
+  EXCITED: 'EXCITED', PLAYFUL: 'PLAYFUL', CARING: 'CARING', SAD: 'SAD', WORRIED: 'WORRIED'
 });
 
 // Existing NOVA core states -> avatar states
@@ -21,10 +23,16 @@ export const StateProfiles = Object.freeze({
   HAPPY:     { expr: { happy: 0.85 },                   pose: { tilt: 0.05,  pitch: -0.02, yaw: 0,    breath: 1.2, gazeWander: 0.8 } },
   SURPRISED: { expr: { surprised: 0.8 },                pose: { tilt: 0,     pitch: -0.08, yaw: 0,    breath: 1.6, gazeWander: 0 } },
   CONFUSED:  { expr: { sad: 0.25, surprised: 0.15 },    pose: { tilt: -0.14, pitch: 0.02,  yaw: -0.1, breath: 1,   gazeWander: 0.5 } },
-  ERROR:     { expr: { sad: 0.3, relaxed: 0.2 },        pose: { tilt: -0.05, pitch: 0.06,  yaw: 0,    breath: 0.8, gazeWander: 0.2 } }
+  ERROR:     { expr: { sad: 0.3, relaxed: 0.2 },        pose: { tilt: -0.05, pitch: 0.06,  yaw: 0,    breath: 0.8, gazeWander: 0.2 } },
+  // VRM has no blush/pout presets, so these are composites of the five real ones (happy, sad, relaxed, surprised, angry).
+  EXCITED:   { expr: { happy: 0.9, surprised: 0.15 },   pose: { tilt: 0.06,  pitch: -0.04, yaw: 0,    breath: 1.5, gazeWander: 0.6, talk: 1 } },
+  PLAYFUL:   { expr: { happy: 0.55, relaxed: 0.25 },    pose: { tilt: 0.14,  pitch: -0.02, yaw: 0.08, breath: 1.1, gazeWander: 0.9, talk: 1 } },
+  CARING:    { expr: { happy: 0.22, relaxed: 0.4 },     pose: { tilt: 0.08,  pitch: 0.04,  yaw: 0,    breath: 0.9, gazeWander: 0.4, lean: 0.04, talk: 1 } },
+  SAD:       { expr: { sad: 0.6, relaxed: 0.1 },        pose: { tilt: -0.08, pitch: 0.09,  yaw: 0,    breath: 0.8, gazeWander: 0.2 } },
+  WORRIED:   { expr: { sad: 0.3, surprised: 0.14 },     pose: { tilt: -0.1,  pitch: 0.02,  yaw: -0.04, breath: 1.2, gazeWander: 0.5 } }
 });
 
-const TRANSIENT = new Set(['HAPPY', 'SURPRISED', 'CONFUSED']);
+const TRANSIENT = new Set(['HAPPY', 'SURPRISED', 'CONFUSED', 'EXCITED', 'PLAYFUL', 'CARING', 'SAD', 'WORRIED']);
 
 export class AvatarStateMachine {
   constructor({ now = () => Date.now() } = {}) {
@@ -52,6 +60,8 @@ export class AvatarStateMachine {
     this._timer = setTimeout(() => this.tick(), ms + 20);
     if (this._timer && this._timer.unref) this._timer.unref();
   }
+  // Ends an emotional reaction early (speech stopped or finished). Real application states are never touched.
+  calm() { if (this.transient) { this.transient = null; this._emit(); } }
   tick() {
     if (this.transient && this.now() >= this.until) { this.transient = null; this._emit(); }
   }

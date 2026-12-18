@@ -67,7 +67,7 @@ const mk = (extra = {}) => {
 const tick = () => new Promise(r => setTimeout(r, 5));
 const pcmB64 = () => Buffer.from(new Int16Array(480).buffer).toString('base64');
 
-test('runtime Blob frames after setup are decoded: transcript, audio and turn completion', async () => {
+test('runtime Blob frames after setup are decoded: transcript, ignored Gemini audio and turn completion', async () => {
   const restore = browser();
   const { session, statuses, transcripts } = mk();
   try {
@@ -77,13 +77,13 @@ test('runtime Blob frames after setup are decoded: transcript, audio and turn co
     Sock.last.emit({ serverContent: { turnComplete: true } }, true);
     await tick();
     assert.deepEqual(transcripts[0], ['user', 'hello']);
-    assert.ok(Ctx.last.sources >= 1, 'incoming audio must be scheduled for playback');
-    assert.ok(statuses.includes('speaking'));
+    assert.equal(Ctx.last.sources, 0, 'Gemini audio must not be scheduled for playback');
+    assert.equal(statuses.includes('speaking'), false, 'discarded Gemini audio must not enter its playback speaking state');
     assert.equal(statuses.at(-1), 'listening');
   } finally { await session.stop('t'); session.destroy(); restore(); }
 });
 
-test('Gemini native audio is routed through an analyser and announced to the avatar', async () => {
+test('Gemini native audio is discarded and not announced to the avatar', async () => {
   const restore = browser();
   const events = [];
   globalThis.window.dispatchEvent = event => events.push(event);
@@ -98,13 +98,8 @@ test('Gemini native audio is routed through an analyser and announced to the ava
     await tick();
 
     const event = events.find(e => e.type === 'nova:audio');
-    assert.ok(event, 'Gemini must announce its audio analyser');
-    assert.ok(event.detail.analyser, 'event must include the analyser');
-    assert.equal(event.detail.sampleRate, 16000);
-    assert.ok(Ctx.lastSource.connections.includes(Ctx.lastAnalyser),
-      'PCM source must connect to the analyser');
-    assert.ok(Ctx.lastAnalyser.connections.includes(Ctx.last.destination),
-      'analyser must keep the Gemini audio audible');
+    assert.equal(event, undefined, 'Gemini audio must not announce a playback analyser');
+    assert.equal(Ctx.last.sources, 0, 'Gemini audio must not be played locally');
   } finally {
     await session.stop('test');
     session.destroy();
@@ -126,7 +121,7 @@ test('mixed Blob/string frames are processed in arrival order', async () => {
   } finally { await session.stop('t'); session.destroy(); restore(); }
 });
 
-test('Gemini audio plays alongside the optional response callback', async () => {
+test('Gemini audio is discarded while the optional response callback receives its transcript', async () => {
   const restore = browser();
   const spoken = [], interrupted = [];
   const { session, transcripts } = mk({
@@ -148,7 +143,7 @@ test('Gemini audio plays alongside the optional response callback', async () => 
     await tick();
 
     assert.deepEqual(spoken, ['Salaam NOVA.']);
-    assert.equal(Ctx.last.sources, 1, 'Gemini native audio must play');
+    assert.equal(Ctx.last.sources, 0, 'Gemini native audio must not play');
     assert.deepEqual(transcripts.at(-1), ['assistant', 'Salaam NOVA.']);
 
     Sock.last.emit({ serverContent: { interrupted: true } }, true);

@@ -519,8 +519,8 @@ export class GeminiLiveVoiceSession {
         this.diag.audioChunksReceived++;
         this.diag.lastAudioInAt = Date.now();
         this._clearThinkingTimer();
-        // When external TTS is configured, discard Gemini audio and speak its transcript instead.
-        this._playAudio(data.data);
+        // Gemini audio is intentionally discarded; NOVA speaks through Kurumin.
+        // The transcript is forwarded to VoiceEngine when the turn completes.
       }
       if (part.text && !content.outputTranscription?.text) {
         this.assistantDraft += part.text;
