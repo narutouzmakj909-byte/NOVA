@@ -74,6 +74,17 @@ export class GeminiLiveVoiceSession {
 
   // Safe diagnostics: event types, counters, timestamps and sanitized error categories only.
   // Never audio, transcripts, base64 payloads, URLs or credentials.
+  _getAudioRoutePlugin() {
+    try {
+      const c = typeof window !== 'undefined' ? window.Capacitor : null;
+      if (c && c.isNativePlatform && c.isNativePlatform() &&
+          c.Plugins && c.Plugins.NovaAudioRoute) {
+        return c.Plugins.NovaAudioRoute;
+      }
+    } catch {}
+    return null;
+  }
+
   _resetDiagnostics() {
     this.diag = {
       startedAt: 0, setupCompleteAt: 0, lastServerFrameAt: 0, lastAudioInAt: 0,
@@ -239,9 +250,16 @@ export class GeminiLiveVoiceSession {
     const current = () => generation === this.generation && !this.stopping;
     this._resetDiagnostics();
     this.diag.startedAt = Date.now();
+    this.audioRoute = this._getAudioRoutePlugin();
     this._status('connecting');
 
     try {
+      try {
+        if (this.audioRoute?.setSpeaker) await this.audioRoute.setSpeaker();
+      } catch (error) {
+        console.warn('[NOVA] Speaker routing unavailable; continuing with default audio route.');
+        this.audioRoute = null;
+      }
       this.stream = await this.mediaDevices.getUserMedia({
         audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true }
       });
@@ -580,6 +598,10 @@ export class GeminiLiveVoiceSession {
     this.ws = null;
     if (this.stream) for (const track of this.stream.getTracks()) { try { track.stop(); } catch {} }
     this.stream = null;
+    try {
+      if (this.audioRoute?.restore) await this.audioRoute.restore();
+    } catch {}
+    this.audioRoute = null;
     if (this.context && this.ownsContext) { try { await this.context.close(); } catch {} }
     this.context = null;
     this.ownsContext = false;

@@ -19,7 +19,9 @@ test('settings: selected Voice Switch presets are defaults and expressiveness ma
   assert.deepEqual(s.profiles, {
     nova: 'UiDW9qKjB9LaJDdoINsZ',
     luna: 'uyVNoMrnUku1dZyVEXwD',
-    kael: 'MnXpgT0t34GbXS2z7PH2'
+    kael: 'MnXpgT0t34GbXS2z7PH2',
+    voice1: 'f6ylgw2vlcB6KTUvdG01',
+    voice3: 'FFcFF31L72wokoFK9wSW'
   });
   assert.deepEqual(s.elevenBody('hi'), { text: 'hi', speed: 1, voice_id: 'UiDW9qKjB9LaJDdoINsZ' });
   s.setExpressiveness(1); s.setVoice('abc1234567890');
@@ -37,9 +39,13 @@ test('voice switch: supplied IDs survive reload and are used for each profile by
   assert.equal(first.voiceId, 'uyVNoMrnUku1dZyVEXwD');
   first.selectProfile('kael');
   assert.equal(first.voiceId, 'MnXpgT0t34GbXS2z7PH2');
+  first.selectProfile('voice1');
+  assert.equal(first.voiceId, 'f6ylgw2vlcB6KTUvdG01');
+  first.selectProfile('voice3');
+  assert.equal(first.voiceId, 'FFcFF31L72wokoFK9wSW');
   const restored = new VoiceSettings({ bridge, storage });
-  assert.equal(restored.activeProfile, 'kael');
-  assert.equal(restored.voiceId, 'MnXpgT0t34GbXS2z7PH2');
+  assert.equal(restored.activeProfile, 'voice3');
+  assert.equal(restored.voiceId, 'FFcFF31L72wokoFK9wSW');
 });
 
 function harness(cfg = { speed: 1, vol: 1, ttsProvider: 'elevenlabs' }, fetchImpl) {
@@ -53,13 +59,15 @@ function harness(cfg = { speed: 1, vol: 1, ttsProvider: 'elevenlabs' }, fetchImp
   return { eng, urls, played, settings, get stopped() { return stopped; } };
 }
 
-test('voice switch: three independent voice slots persist and active selection changes the request voice', () => {
+test('voice switch: five independent voice slots persist and active selection changes the request voice', () => {
   const storage = mem();
   const s = new VoiceSettings({ bridge: mkBridge({ speed: 1, vol: 1, ttsProvider: 'elevenlabs' }), storage });
   s.setProfileVoice('nova', 'female-one');
   s.setProfileVoice('luna', 'female-two');
   s.setProfileVoice('kael', 'male-one');
-  assert.deepEqual(s.profiles, { nova: 'female-one', luna: 'female-two', kael: 'male-one' });
+  s.setProfileVoice('voice1', 'f6ylgw2vlcB6KTUvdG01');
+  s.setProfileVoice('voice3', 'FFcFF31L72wokoFK9wSW');
+  assert.deepEqual(s.profiles, { nova: 'female-one', luna: 'female-two', kael: 'male-one', voice1: 'f6ylgw2vlcB6KTUvdG01', voice3: 'FFcFF31L72wokoFK9wSW' });
   assert.equal(s.voiceId, 'female-one');
   assert.equal(s.selectProfile('luna'), true);
   assert.equal(s.voiceId, 'female-two');

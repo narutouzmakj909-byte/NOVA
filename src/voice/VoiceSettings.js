@@ -4,7 +4,9 @@ const KEY = 'nova.voice';
 export const VOICE_PRESETS = Object.freeze({
   nova: { label: 'NOVA · Kurumin (female)', id: 'UiDW9qKjB9LaJDdoINsZ' },
   luna: { label: 'LUNA · Anna Kim (female)', id: 'uyVNoMrnUku1dZyVEXwD' },
-  kael: { label: 'KAEL · Alan (male)', id: 'MnXpgT0t34GbXS2z7PH2' }
+  kael: { label: 'KAEL · Alan (male)', id: 'MnXpgT0t34GbXS2z7PH2' },
+    voice1: { label: 'VOICE 1 · Anime female', id: 'f6ylgw2vlcB6KTUvdG01' },
+    voice3: { label: 'VOICE 3 · Anime female', id: 'FFcFF31L72wokoFK9wSW' }
 });
 const DEFAULTS = { muted: false, voiceId: '', expressiveness: null, activeProfile: 'nova', anime: true,
   profiles: Object.fromEntries(Object.entries(VOICE_PRESETS).map(([key, voice]) => [key, voice.id])) };   // null = provider defaults (identical to NOVA 1.x)

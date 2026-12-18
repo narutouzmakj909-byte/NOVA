@@ -10,7 +10,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const Module = require('module'); const orig = Module._resolveFilename;
 const stubs = { express: 'express-stub.cjs', cors: 'cors-stub.cjs', dotenv: 'dotenv-stub.cjs' };
 Module._resolveFilename = function (req, ...a) { return stubs[req] ? path.join(here, 'helpers', stubs[req]) : orig.call(this, req, ...a); };
-Object.assign(process.env, { OPENROUTER_API_KEY: 'SECRET-or', GROQ_API_KEY: 'SECRET-groq', APINEX_API_KEY: 'SECRET-apinex', ELEVENLABS_API_KEY: 'SECRET-el', ELEVENLABS_VOICE_ID: 'defaultVoice1234', ELEVENLABS_VOICES: 'defaultVoice1234:NOVA,otherVoice56789:LUNA,thirdVoice901234:KAEL', TAVILY_API_KEY: 'SECRET-tv' });
+Object.assign(process.env, { OPENROUTER_API_KEY: 'SECRET-or', GROQ_API_KEY: 'SECRET-groq', APINEX_API_KEY: 'SECRET-apinex', ELEVENLABS_API_KEY: 'SECRET-el', ELEVENLABS_VOICE_ID: 'defaultVoice1234', ELEVENLABS_VOICES: 'defaultVoice1234:NOVA,otherVoice56789:LUNA,thirdVoice901234:KAEL,f6ylgw2vlcB6KTUvdG01:VOICE 1,FFcFF31L72wokoFK9wSW:VOICE 3', TAVILY_API_KEY: 'SECRET-tv' });
 const { app } = require('../server.js');
 Module._resolveFilename = orig;
 
@@ -93,9 +93,10 @@ test('GET /api/voices: safe account failure diagnostics, retry, and configured N
   const recovered = await call('GET', '/api/voices');
   assert.equal(recovered.body.source, 'account');
   assert.deepEqual(recovered.body.voices.map(v => v.id), [
-    'defaultVoice1234', 'otherVoice56789', 'thirdVoice901234'
+    'defaultVoice1234', 'otherVoice56789', 'thirdVoice901234',
+    'f6ylgw2vlcB6KTUvdG01', 'FFcFF31L72wokoFK9wSW'
   ]);
-  assert.deepEqual(recovered.body.voices.map(v => v.label), ['NOVA', 'LUNA', 'KAEL']);
+  assert.deepEqual(recovered.body.voices.map(v => v.label), ['NOVA', 'LUNA', 'KAEL', 'VOICE 1', 'VOICE 3']);
   assert.equal(recovered.body.voices.filter(v => v.default).length, 1);
   assert.equal(recovered.body.voices[0].default, true);
   assert.ok(!recovered.body.voices.some(v => v.id === 'accountVoice12345'));
@@ -123,7 +124,8 @@ test('POST /api/tts: validation, voice allowlist, clamped settings, safe errors'
   const e = await call('POST', '/api/tts', { text: 'hello' }); assert.equal(e.code, 401); assert.ok(!JSON.stringify(e.body).includes('SECRET'));
   const v = await call('GET', '/api/voices');
   assert.deepEqual(v.body.voices.map(x => x.id), [
-    'defaultVoice1234', 'otherVoice56789', 'thirdVoice901234'
+    'defaultVoice1234', 'otherVoice56789', 'thirdVoice901234',
+    'f6ylgw2vlcB6KTUvdG01', 'FFcFF31L72wokoFK9wSW'
   ]);
 });
 

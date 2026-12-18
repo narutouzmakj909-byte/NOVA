@@ -95,11 +95,13 @@ body.avatar-live #coreStage{background:transparent;pointer-events:none;min-heigh
   <div class="row"><label><input type="checkbox" id="n2anime"> Anime Voice & expressions</label></div>
   <div class="row"><span>Speed</span><input type="range" id="n2speed" min="0.7" max="1.2" step="0.05"></div>
   <div class="row" id="n2exprow"><span>Expressiveness</span><input type="range" id="n2expr" min="0" max="1" step="0.05"><button id="n2exprst">Default</button></div>
-  <div class="note">Voice Switch · Your three selected ElevenLabs voices are saved here. Switch profiles at any time.</div>
-  <div class="row"><label for="n2profile">Active voice</label><select id="n2profile"><option value="nova">NOVA · Kurumin (female)</option><option value="luna">LUNA · Anna Kim (female)</option><option value="kael">KAEL · Alan (male)</option></select></div>
+  <div class="note">Voice Switch · Your five selected ElevenLabs voices are saved here. Switch profiles at any time.</div>
+  <div class="row"><label for="n2profile">Active voice</label><select id="n2profile"><option value="nova">NOVA · Kurumin (female)</option><option value="luna">LUNA · Anna Kim (female)</option><option value="kael">KAEL · Alan (male)</option><option value="voice1">VOICE 1 · Anime female</option><option value="voice3">VOICE 3 · Anime female</option></select></div>
   <div class="row"><label for="n2voice-nova">NOVA · Kurumin (female)</label><select id="n2voice-nova"><option value="">Choose voice…</option></select></div>
   <div class="row"><label for="n2voice-luna">LUNA · Anna Kim (female)</label><select id="n2voice-luna"><option value="">Choose voice…</option></select></div>
   <div class="row"><label for="n2voice-kael">KAEL · Alan (male)</label><select id="n2voice-kael"><option value="">Choose voice…</option></select></div>
+<div class="row"><label for="n2voice-voice1">VOICE 1 · Anime female</label><select id="n2voice-voice1"><option value="">Choose voice…</option></select></div>
+<div class="row"><label for="n2voice-voice3">VOICE 3 · Anime female</label><select id="n2voice-voice3"><option value="">Choose voice…</option></select></div>
   <div class="note" id="n2switchnote" role="status" aria-live="polite"></div>
   <div class="note" id="n2vnote"></div></div>
 </div>`;
@@ -155,7 +157,7 @@ body.avatar-live #coreStage{background:transparent;pointer-events:none;min-heigh
     $('#n2speed').value = vs.speed; $('#n2speed').oninput = e => vs.setSpeed(e.target.value);
     $('#n2expr').value = vs.expressiveness == null ? 0.4 : vs.expressiveness; $('#n2expr').oninput = e => vs.setExpressiveness(e.target.value);
     $('#n2exprst').onclick = () => { vs.setExpressiveness(null); $('#n2expr').value = 0.4; };
-    const profileNames = { nova: 'NOVA · Kurumin (female)', luna: 'LUNA · Anna Kim (female)', kael: 'KAEL · Alan (male)' };
+    const profileNames = { nova: 'NOVA · Kurumin (female)', luna: 'LUNA · Anna Kim (female)', kael: 'KAEL · Alan (male)', voice1: 'VOICE 1 · Anime female', voice3: 'VOICE 3 · Anime female' };
     const profileSelects = Object.keys(profileNames).map(profile => $(`#n2voice-${profile}`));
     const caps = () => {
       const c = ve.capabilities();

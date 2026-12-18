@@ -7,6 +7,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(android.os.Bundle savedInstanceState) {
         registerPlugin(NovaAlarmPlugin.class);
         registerPlugin(NovaSecureStoragePlugin.class);
+        registerPlugin(NovaAudioRoutePlugin.class);
         super.onCreate(savedInstanceState);
     }
 }
